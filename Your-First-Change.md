@@ -1,9 +1,16 @@
 # Your first change, start to finish
 
-A worked example: adding a `docs` CNAME to `account_a`.
+A worked example: adding a `docs` CNAME to the `primary` zone (`example.com`) in
+`account_a`.
 
 Read [How a change reaches Cloudflare](How-a-Change-Reaches-Cloudflare) first if you
 have not.
+
+| | |
+|---|---|
+| **File you edit** | `deployment/accounts/account_a/dns.tfvars` |
+| **Layer** | [`dns`](Layer-DNS), tier 3 |
+| **Apply environment** | `account_a-dns-apply` |
 
 ## 1. Branch and edit
 
@@ -11,72 +18,100 @@ have not.
 git checkout -b add-docs-record
 ```
 
-Open `deployment/accounts/account_a/dns.tfvars`, find the zone key under
-`zone_config`, and add a record to its list:
+Open `deployment/accounts/account_a/dns.tfvars`. Find the zone key under `dns_config`
+and add one line to its `dns_records` list:
 
 ```hcl
-zone_config = {
+dns_config = {
   primary = {
     dns_records = [
       { name = "@", type = "A", content = "203.0.113.10", ttl = 1, proxied = true },
+      { name = "www", type = "CNAME", content = "example.com", ttl = 1, proxied = true },
       { name = "docs", type = "CNAME", content = "example.com", ttl = 1, proxied = true },
     ]
   }
 }
 ```
 
-Commit and push.
+The key, `primary`, must match a key in `zones.tfvars`. Commit and push.
+
+If your file assigns `zone_config` instead of `dns_config`, it is the older layout.
+See [Add or change a DNS record](DNS-Add-or-Change-a-DNS-Record#check-your-file-first).
 
 ## 2. Open a pull request
 
-Two workflows start on their own.
+Two workflows start on their own. Neither touches a Cloudflare account.
 
-`CI` runs formatting, linting, validation and the configuration guards. It touches
-no Cloudflare account. If this fails, the problem is in the file you edited and the
-log will name it.
+| Workflow | What it does |
+|---|---|
+| `CI` | Formatting, linting, `terraform validate`, the configuration guards, and an offline plan |
+| `Secret Scanning` | Looks for credentials in the change |
 
-`Terraform Plan` works out which account and layer your change affects, plans it
-against the real account with a read-only token, and posts a comment on the pull
-request.
+The offline plan skips `dns`. The layer looks the zone up through the Cloudflare API
+at plan time, so it cannot plan without a token. The job summary says no
+offline-plannable layer was affected. That is expected.
 
-## 3. Read the plan comment
+If `CI` fails, the problem is usually in the file you edited, and the log names it.
 
-It looks roughly like this:
+## 3. Optional: preview the plan
+
+Run `Terraform Plan` by hand to see the change against the real account before you
+merge.
+
+1. Go to Actions, then `Terraform Plan`, then Run workflow.
+2. Pick your branch under "Use workflow from".
+3. Set `account` to `account_a` and `layer` to `dns`.
+4. Open the finished run and read the job summary.
+
+## 4. Read the plan summary
+
+The summary has a heading naming `account_a` / `dns` with the counts, then one line
+per resource:
 
 ```
-#### Terraform plan - `account_a` / `zones`
+add=1 change=0 destroy=0
 
-`add=1 change=0 destroy=0`
-
-- `create` module.zones["primary"].cloudflare_dns_record.this["CNAME/docs.example.com/example.com"]
+- `create` module.dns["primary"].cloudflare_dns_record.this["CNAME/docs.example.com/example.com"]
 ```
 
-Check three things. Is the count what you expected, in this case one create? Is
-`destroy=0`? And is the resource address the thing you meant to touch?
+Check three things:
 
-The comment deliberately lists addresses and actions only, with no attribute values,
-because anyone with read access to the repository can see a PR comment. The full plan
-is attached to the workflow run as an artifact and expires after five days.
+1. Is the count what you expected? Here, one create.
+2. Is `destroy=0`?
+3. Is the address the record you meant? It is keyed on type, full name and content.
 
-## 4. Merge
+The summary lists addresses and actions only, with no attribute values. The full plan
+is a `tfplan-...` artifact on the run, kept for five days.
 
-Get a review and merge. The required status check is `plan complete`, not `plan`,
-because `plan` is legitimately skipped when a change affects no account.
+## 5. Merge
 
-## 5. Approve the apply
+Get a review and merge. Merging applies nothing.
 
-Merging to `main` starts `Terraform Apply`. It plans again, then waits, showing
-something like `apply (tier 1)` pending review.
+## 6. Run the apply
 
-Open the run, read the plan summary in the job output, and approve. Terraform then
-applies that plan file. You are approving a specific change to a specific account
-and layer, which is why there is one environment per account per layer.
+1. Go to Actions, then `Terraform Apply`, then Run workflow.
+2. Leave "Use workflow from" on `main`. The apply environments only accept `main`.
+3. Set `account` to `account_a` and `layer` to `dns`.
 
-If the plan on that run is not what the PR showed you, do not approve. Something
-changed underneath, either in Cloudflare directly or in another run.
+Tiers 1 and 2 are skipped, because `dns` is the only layer selected. `plan (tier 3)`
+plans `dns`, then `apply (tier 3)` waits for review on `account_a-dns-apply`.
+
+## 7. Approve
+
+1. Open the run and read the plan summary from the `plan (tier 3)` job.
+2. Check it matches what you saw in step 4.
+3. Approve the pending `account_a-dns-apply` deployment.
+
+Terraform then applies that saved plan file and nothing else.
+
+If the plan is not what you expected, do not approve. Something changed underneath,
+either in Cloudflare directly or in another run. A declined approval turns the run
+red on purpose, so the record shows the apply did not happen.
 
 ## Related
 
-- [Add or change a DNS record](DNS-Add-or-Change-a-DNS-Record) — the rules this
+- [Add or change a DNS record](DNS-Add-or-Change-a-DNS-Record): the rules this
   example is subject to
+- [Layer: DNS](Layer-DNS)
+- [Run a workflow by hand](Pipeline-Run-a-Workflow-Manually)
 - [Troubleshooting](Troubleshooting)

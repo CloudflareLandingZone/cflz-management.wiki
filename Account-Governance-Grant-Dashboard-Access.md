@@ -2,26 +2,21 @@
 
 | | |
 |---|---|
-| **Product** | Cloudflare account members, roles, user groups |
+| **Product** | Cloudflare account members, roles and user groups |
 | **File you edit** | `deployment/accounts/<account>/account_governance.tfvars` |
-| **Layer** | `account_governance` |
-| **Read the plan** | More carefully than any other. A destroy here locks a real person out |
+| **Layer** | `account_governance` (tier 1, applies first) |
+| **Prerequisite** | None. The account is already onboarded |
+| **Read the plan** | More carefully than any other. This file grants and revokes real people's access |
 
-Edit `deployment/accounts/<account>/account_governance.tfvars`. Two things happen
-there: people are invited, and permissions are handed out through named groups.
-
-Read a plan from this file more carefully than any other. It is the one that grants
-and revokes real people's access, and deleting an entry locks that person out on the
-next apply.
-
-Add the person, then put them in the group that carries the permissions they need:
+Add the person to `account_members`, then put their key in the group that carries
+the permissions they need.
 
 ```hcl
 account_members = {
   new_starter = {
     email = "new.starter@example.com"
-    # No role_names, so they get the platform default: enough to sign in and
-    # nothing else. The real permissions come from the group below.
+    # No role_names, so they get the platform default, "Minimal Account Access":
+    # enough to sign in and nothing else. Real permissions come from the group.
   }
 }
 
@@ -36,35 +31,75 @@ user_groups = {
 }
 ```
 
-Names, not IDs. Roles and permission groups are named exactly as the dashboard shows
-them under Manage Account, then Members. Get one wrong and the plan fails listing
-what the account actually has, which is usually faster than hunting for the right
-wording in the dashboard.
+If the group already exists, add the key to its `member_keys` list. Do not declare
+the group a second time.
 
-They will not be able to sign in until they accept the invitation Cloudflare emails
-them. Until then the `member_statuses` output says `pending`, and that is the first
-thing to check when access has apparently been granted but nothing works.
+## Steps
 
-## Three things the plan will refuse
+1. **Pick a key.** Lowercase letters, digits and underscores, for example `new_starter`.
+   The key is only a handle. Cloudflare tracks the person by email.
+2. **Add the member.** Put their `email` under `account_members`. Leave
+   `role_names` out unless you have a reason.
+3. **Add them to a group.** Put the key in the `member_keys` of the group that
+   carries their permissions. No suitable group? See
+   [Set up a user group](Account-Governance-Set-Up-a-User-Group).
+4. **Open a pull request and run the plan.** See
+   [How a change reaches Cloudflare](How-a-Change-Reaches-Cloudflare).
+5. **Read the plan.** Expect a `create` on
+   `module.account_governance.cloudflare_account_member.this["new.starter@example.com"]`,
+   a `create` or `update` on that group's `cloudflare_user_group_members`, and an
+   `update` on `terraform_data.preflight`. There should be no `delete`.
+6. **Approve the apply** in the `<account>-account_governance-apply` environment.
+7. **Tell the person to accept the invitation.** Cloudflare emails it to them.
+   They cannot sign in until they accept.
 
-- **Super Administrator.** Restricted by default, whether asked for by name or by
-  ID, because it is the one role that can rewrite the account's own access model.
-  Granting it means editing `restricted_role_names` in
-  `deployment/layers/account_governance/defaults.auto.tfvars` on a pull request that
-  says why.
-- **An address outside the permitted domains**, if `allowed_email_domains` is set for
-  this deployment.
-- **A `member_keys` entry that matches no member**, which would otherwise leave
-  somebody signed in and staring at an empty dashboard.
+## Check they can sign in
 
-## Removing somebody
+Look at the `member_statuses` output at the end of the apply job's log.
 
-Delete their `account_members` entry and any `member_keys` mentioning them. Expect
-the plan to show a destroy, and check it is only theirs.
+- `pending`: they have not accepted the invitation yet. This is the usual reason access "has been granted but nothing works".
+- `accepted`: they can sign in.
+
+Do not set `status` in the file to hurry this along. Setting an accepted member back
+to `pending` replaces the membership, and they lose access.
+
+## Giving a role directly
+
+Groups are the normal route. For a single account-wide role, `role_names` on the
+member works too:
+
+```hcl
+account_members = {
+  platform_admin = {
+    email      = "platform.admin@example.com"
+    role_names = ["Administrator Read Only"]
+  }
+}
+```
+
+- Names are written as the dashboard shows them under Manage Account, then Members. Case does not matter.
+- Setting `role_names` replaces the default role, it does not add to it.
+- Use `role_ids` only for a role whose name is ambiguous. A member with `role_ids` but no `role_names` still gets the default role as well.
+
+## What the plan will refuse
+
+| Message starts with | Fix |
+|---|---|
+| `Unknown account role name` | The message lists the roles this account has. Copy one exactly. |
+| `Unknown permission group name` | Check the wording under Manage Account, then Members, then Permission Groups. |
+| `A restricted role was requested` | Super Administrator is refused by default, by name or by ID. Granting it means a separate pull request to `restricted_role_names` in `deployment/layers/account_governance/defaults.auto.tfvars` that says why. |
+| `Member email outside the permitted domains` | The address is outside `allowed_email_domains`. Fix a typo, or add the domain if it really is allowed. |
+| `member_keys does not match any entry in var.account_members` | A typo in `member_keys`, or the member entry is missing. Left unchecked, the person would sign in to an empty dashboard. |
+| `Two account_members entries share an email address` | The person is already in the file under another key. Use that entry. |
+| `account_members keys must be lowercase alphanumeric with underscores` | Rename the key, for example `jane_doe`. |
+
+The full list is on the [layer page](Layer-Account-Governance#guardrails).
 
 ## Related
 
-- [Put an application behind Cloudflare Access](Zero-Trust-Protect-an-Application-with-Access)
-  — access to applications, rather than to the dashboard
+- [Layer: account governance](Layer-Account-Governance)
+- [Set up a user group](Account-Governance-Set-Up-a-User-Group)
+- [Remove or change somebody's dashboard access](Account-Governance-Remove-or-Change-Access)
+- [Put an application behind Cloudflare Access](Zero-Trust-Protect-an-Application-with-Access): access to applications, rather than to the dashboard
 - [Onboard a customer account](Accounts-Onboard-a-Customer-Account)
 - [Troubleshooting](Troubleshooting)

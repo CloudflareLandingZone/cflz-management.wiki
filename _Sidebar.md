@@ -6,27 +6,57 @@
 
 ### DNS and zones
 
-- [Add or change a DNS record](DNS-Add-or-Change-a-DNS-Record)
-- [Add a zone](Zones-Add-a-Zone)
-- [Set a zone's tier](Zones-Set-a-Zone-Tier)
+- [Zones](Layer-Zones)
+- [DNS](Layer-DNS)
+
+### Certificates and origin
+
+- [Certificates](Layer-Certificates)
+- [Authenticated Origin Pulls](Layer-Origin-Pulls)
 
 ### Security
 
-- [Add a WAF rule](WAF-Add-a-WAF-Rule)
-- [Bot and AI crawler traffic](WAF-Control-Bot-and-AI-Crawler-Traffic)
+- [WAF](Layer-WAF)
+- [Lists](Layer-Lists)
+- [Turnstile](Layer-Turnstile)
+
+### Traffic rules
+
+- [Rules](Layer-Rules)
+- [Bulk Redirects](Layer-Bulk-Redirects)
+- [Load balancing](Layer-Load-Balancing)
+
+### Developer platform
+
+- [Workers](Layer-Workers)
+- [D1](Layer-D1)
+- [Pages](Layer-Pages)
+- [AI Gateway](Layer-AI-Gateway)
 
 ### Storage
 
-- [Add an R2 bucket](R2-Add-a-Bucket)
+- [R2](Layer-R2)
 
 ### Access and identity
 
-- [Dashboard access](Account-Governance-Grant-Dashboard-Access)
-- [Cloudflare Access applications](Zero-Trust-Protect-an-Application-with-Access)
+- [Account governance](Layer-Account-Governance)
+- [Zero Trust Access](Layer-Zero-Trust)
+
+### Devices and Gateway
+
+- [Devices](Layer-Devices)
+- [Device posture](Layer-Device-Posture)
+- [Gateway](Layer-Gateway)
 
 ### Networking
 
-- [Connect a site over Cloudflare WAN](WAN-Connect-a-Site)
+- [Tunnels](Layer-Tunnels)
+- [Cloudflare WAN](Layer-WAN)
+
+### Logs and alerts
+
+- [Logpush](Layer-Logpush)
+- [Notifications](Layer-Notifications)
 
 ### Platform
 
@@ -37,3 +67,5 @@
 ### When it goes wrong
 
 - [Troubleshooting](Troubleshooting)
+
+Every task page is listed on [Home](Home).

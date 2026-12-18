@@ -3,62 +3,103 @@
 | | |
 |---|---|
 | **Product** | The platform itself |
-| **Files you create** | `deployment/accounts/<name>/`, nine `.tfvars` files |
+| **Files you create** | `deployment/accounts/<name>/`, at least `account.tfvars` and `zones.tfvars` |
 | **Layers** | All of them, for this account |
-| **Also needs** | Somebody with repository admin rights, for the GitHub Environments |
+| **Also needs** | A repository admin, for the GitHub Environments and tokens |
 
-Part of this is configuration and part of it is administration, so expect to need
-somebody with repository admin rights.
+Part of this is configuration, in a pull request. Part is administration, done by a
+repository admin. The apply cannot run until both are done.
+
+No workflow edit and no `.tf` edit. The pipeline finds accounts from the directory
+tree.
 
 ## Configuration, in a pull request
 
-1. Create `deployment/accounts/<name>/` and copy the nine files from `account_a`.
-2. Put the real Cloudflare account ID in `account.tfvars`. It is the 32 character hex
-   string in the dashboard URL, and also on any zone's Overview page. It is not a
-   secret.
-3. Fill in `zones.tfvars` and `dns.tfvars`. Delete the example WAF, load balancer,
-   account governance, Zero Trust and Cloudflare WAN entries rather than leaving
-   them in place - the example members are `example.com` addresses that will fail
-   as soon as a domain allowlist is set, inviting people is not something to do by
-   accident on a first apply, the example Access application points at a hostname
-   the account does not own, and the example WAN tunnels point at documentation
-   addresses that belong to nobody.
+1. Create `deployment/accounts/<name>/`. The directory name is the account name the
+   pipeline and environments use.
+2. Add `account.tfvars` with the Cloudflare account ID:
 
-## Administration, before that pull request can apply
+   ```hcl
+   cloudflare_account_id = "0123456789abcdef0123456789abcdef"
+   ```
 
-4. Create the GitHub Environments for the account: one `<name>-plan`, plus one
-   `<name>-<layer>-apply` per layer. Each holds a Cloudflare API token scoped to that
-   account and that layer, and the apply environments need required reviewers.
-   Full details, including the exact token scopes, are in
-   [the workflows README](https://github.com/CloudflareLandingZone/cflz-management/blob/main/.github/workflows/README.md).
+   It is the 32 character hex string in the dashboard URL. It is not a secret.
+3. Add `zones.tfvars`. Most zone-scoped layers have no default for `zones`, so every
+   account needs this file.
+4. Add only the other files the account uses. Copy them from `account_a` as a guide,
+   then replace the example entries. Every other input has a default, so a missing
+   file is simply not passed.
+5. Add `tags.tfvars` too. Without it, resources carry only the `managed-by` and
+   `layer` tags.
 
-No workflow edit and no `.tf` edit. The pipeline discovers accounts from the
-directory tree.
+Do not copy `account_a` examples you do not mean. In particular:
+
+- Example account members use `example.com` addresses, and inviting people should not
+  happen by accident on a first apply.
+- The example Access application points at a hostname the account does not own.
+- The example WAN tunnels point at documentation addresses that belong to nobody.
+
+Each file must assign variables from one layer only. See
+[Which file goes to which layer](How-a-Change-Reaches-Cloudflare#which-file-goes-to-which-layer).
+
+## Administration, before the apply
+
+A repository admin does this. Full steps are on
+[Platform administration](Platform-Administration).
+
+| Step | How |
+|---|---|
+| Create `<name>-plan` | By hand, in Settings, then Environments. No reviewers, any branch |
+| Create `<name>-<layer>-apply` for every layer, and `<name>-tags-apply` | Re-run `bootstrap-environments.sh` |
+| Create the tokens | `bootstrap-account-tokens.sh` against the new account. It does not make the `bulk_redirects`, `lists` or `rules` tokens: make those by hand |
+| Upload one `CLOUDFLARE_API_TOKEN` per environment | `gh secret set ... --env <environment>`, piping the value in |
+| Set `TF_VAR_IDENTITY_PROVIDER_SECRETS` in `<name>-plan` | `{}` if the account has no OAuth-type identity provider. Without it every `zerotrust` plan fails |
+| Set any other `TF_VAR_*` secret the account needs | In `<name>-plan`. See [Layer secrets](Platform-Administration#5-layer-secrets) |
+
+Every layer is planned for every account, even layers with no file. So the account
+needs every apply environment and token, not only the ones for files you added.
+
+## Zero Trust needs a team name first
+
+On an account that has never used Zero Trust, every `zerotrust` plan fails until a
+team name exists. Set one in the dashboard before the first apply. See
+[Layer: zerotrust](Layer-Zero-Trust#before-the-first-apply-on-a-new-account-the-team-name).
+
+## The first apply
+
+1. Merge the pull request.
+2. Run `Terraform Apply` from `main` with `account` set to the new account name.
+3. Approve each layer's apply as its tier comes up.
+
+With `layer` = `all`, every layer waits for approval in turn. You can narrow `layer`
+and apply one at a time instead. See
+[Run a workflow by hand](Pipeline-Run-a-Workflow-Manually#terraform-apply).
 
 ## Then, per product
 
-Work through the task pages in tier order once the account exists:
+Work through the task pages once the account exists. Tier order matters only for a
+manual `Terraform Plan`. The apply handles it for you.
 
-| Order | Task |
+| Tier | Start with |
 |---|---|
-| 1 | [Add a zone](Zones-Add-a-Zone), then delegate at the registrar |
-| 2 | [Add or change a DNS record](DNS-Add-or-Change-a-DNS-Record) |
-| 3 | [Add a WAF rule](WAF-Add-a-WAF-Rule), [bot and AI crawler traffic](WAF-Control-Bot-and-AI-Crawler-Traffic) |
-| 3 | [Add an R2 bucket](R2-Add-a-Bucket) |
-| any | [Dashboard access](Account-Governance-Grant-Dashboard-Access), [Cloudflare Access](Zero-Trust-Protect-an-Application-with-Access), [Cloudflare WAN](WAN-Connect-a-Site) |
-
-Zero Trust has a one-time step of its own before its first apply: see
-[the team name](Zero-Trust-Protect-an-Application-with-Access#before-the-first-apply-on-a-new-account-the-team-name).
+| 1 | [Give somebody dashboard access](Account-Governance-Grant-Dashboard-Access) |
+| 2 | [Add a zone](Zones-Add-a-Zone), then [delegate at your registrar](Zones-Add-a-Zone#then-delegate-at-your-registrar) |
+| 2 | [Lists](Layer-Lists), [Gateway](Layer-Gateway), [Devices](Layer-Devices), [Device posture](Layer-Device-Posture), [Cloudflare WAN](WAN-Connect-a-Site), [D1](Layer-D1), [Turnstile](Layer-Turnstile), [AI Gateway](Layer-AI-Gateway), [Bulk Redirects](Layer-Bulk-Redirects) |
+| 3 | [Add or change a DNS record](DNS-Add-or-Change-a-DNS-Record), [Add a WAF rule](WAF-Add-a-WAF-Rule), [Add an R2 bucket](R2-Add-a-Bucket), [Cloudflare Access](Zero-Trust-Protect-an-Application-with-Access) |
+| 3 | [Certificates](Layer-Certificates), [Load Balancing](Layer-Load-Balancing), [Logpush](Layer-Logpush), [Notifications](Layer-Notifications), [Origin Pulls](Layer-Origin-Pulls), [Pages](Layer-Pages), [Rules](Layer-Rules), [Tunnels](Layer-Tunnels), [Workers](Layer-Workers) |
 
 ## What the plan will refuse
 
 | Message | What happened |
 |---|---|
-| `missing: secret CLOUDFLARE_API_TOKEN (environment ...)` | The environment for that account and layer does not exist yet, or has no token. Administration, not configuration. |
-| `Every account var file is claimed by at least one layer` | A file in the new account tree assigns a variable no layer declares. One variable belongs to one file. |
+| `missing secret CLOUDFLARE_API_TOKEN (environment '<name>')` | That environment does not exist yet, or has no token. Administration, not configuration. |
+| `Missing expression` on `<value for var.identity_provider_secrets>` | `TF_VAR_IDENTITY_PROVIDER_SECRETS` is not set in `<name>-plan`. Set it, to `{}` if there are none. |
+| `no layer declares the variables in <file>` | CI's `config guards`: a file assigns a variable no layer declares. Fix the name, or delete the file. |
+| `assigns variables from more than one layer` | One file mixes two layers' variables. Split it. |
 
 ## Related
 
 - [Platform administration](Platform-Administration)
 - [How a change reaches Cloudflare](How-a-Change-Reaches-Cloudflare)
+- [Run a workflow by hand](Pipeline-Run-a-Workflow-Manually)
 - [Troubleshooting](Troubleshooting)

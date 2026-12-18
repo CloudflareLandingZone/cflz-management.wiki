@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| **Product** | Cloudflare WAF, rate limiting |
+| **Product** | Cloudflare WAF custom rules |
 | **File you edit** | `deployment/accounts/<account>/waf.tfvars` |
-| **Layer** | `waf` (tier 2) |
-| **Prerequisite** | The zone exists and is resolvable through the Cloudflare API |
+| **Layer** | [`waf`](Layer-WAF) (tier 3) |
+| **Prerequisite** | The zone is in `zones.tfvars` and already exists at Cloudflare |
 
-Most of the time you do not write a rule, you pick one by name from the platform
+Most of the time you do not write a rule. You pick one by name from the platform
 catalogue.
 
 Edit `deployment/accounts/<account>/waf.tfvars`:
@@ -19,73 +19,151 @@ waf_policies = {
   primary = {
     zone_key              = "primary"
     baseline_custom_rules = ["block_admin_from_untrusted", "block_known_exploit_paths"]
-    baseline_rate_limits  = ["auth_brute_force"]
   }
 }
 ```
 
+## Steps
+
+1. Find the zone's key in `zones.tfvars`, for example `primary`.
+2. If `waf_policies` already has an entry for that `zone_key`, add to it. Do not
+   start a second one.
+3. Pick rules from [the catalogue](#the-catalogue). Check the "Needs" column.
+4. Fill in anything a rule needs, such as `waf_trusted_ip_ranges`.
+5. Only if no catalogue rule fits, add a [bespoke rule](#bespoke-rules).
+6. Open a pull request. The `waf` layer reads Cloudflare to plan, so CI does not
+   plan it. To see the plan before merging,
+   [run the plan by hand](Pipeline-Run-a-Workflow-Manually) on your branch with
+   layer `waf`.
+7. Merge, run the apply, read the `waf` plan and approve it.
+
 ## The catalogue
 
-| Rule                         | What it does                                        | Needs                   |
-| ------------------------------| -----------------------------------------------------| -------------------------|
+Defined in `deployment/layers/waf/locals.waf.tf`.
+
+| Rule | What it does | Needs |
+|---|---|---|
 | `block_admin_from_untrusted` | Blocks admin paths from outside your trusted ranges | `waf_trusted_ip_ranges` |
-| `geoblock_countries`         | Blocks listed countries                             | `waf_blocked_countries` |
-| `block_known_exploit_paths`  | Blocks probes for `.env`, `.git` and similar        | nothing                 |
-| `challenge_undisclosed_bots` | Managed challenge for suspicious automation         | `waf_trusted_ip_ranges` |
-| `log_trusted_admin_access`   | Logs admin access from trusted ranges               | `waf_trusted_ip_ranges` |
-| `auth_brute_force`           | 20 requests a minute per IP on login paths          | nothing                 |
-| `api_general`                | 600 requests a minute per IP under `/api/`          | nothing                 |
-| `origin_error_shield`        | Backs off when the origin returns 5xx               | nothing                 |
-| `observe_only`               | Logs rates without enforcing, for sizing a limit    | nothing                 |
+| `log_trusted_admin_access` | Logs admin access from your trusted ranges | `waf_trusted_ip_ranges` |
+| `geoblock_countries` | Blocks the countries in `waf_blocked_countries` | `waf_blocked_countries` |
+| `block_listed_ips` | Blocks addresses on an account IP list | `waf_ip_blocklist_name` |
+| `block_known_exploit_paths` | Blocks probes for `/.env`, `/.git/`, `/vendor/phpunit`, `/.aws/` and `/.DS_Store` | nothing |
+| `block_disallowed_methods` | Blocks `TRACE`, `TRACK` and `DEBUG` requests | nothing |
+| `block_attack_score` | Blocks requests Cloudflare scores as attacks (attack score 1 to 20) | zone on `business` or above |
+| `challenge_undisclosed_bots` | Managed challenge for unverified automation | `waf_trusted_ip_ranges` |
 
-If a rule needs a list and you leave that list empty, the plan fails. That is not
-pedantry. `block_admin_from_untrusted` with no trusted ranges means "block admin
-access from everywhere", including from you.
+If a rule needs an input and you leave it empty, the plan fails. That is on
+purpose: `block_admin_from_untrusted` with no trusted ranges would block admin
+access from everywhere, including from you.
 
-Baseline rules always evaluate before anything you add yourself, so your own rule
-cannot let through something the baseline blocks.
+### Before you pick these
+
+- **Admin paths include login pages.** `waf_admin_paths` in
+  `defaults.auto.tfvars` has 8 entries, including `/user/login`, `/user/password`
+  and `/user/register`. On a public site, `block_admin_from_untrusted` blocks those
+  for everyone outside your trusted ranges.
+- **Paths match with `contains`.** `/admin` also matches `/administrator` and
+  `/blog/admin-tips`.
+- **`geoblock_countries` uses the platform list unless you set your own.** Setting
+  `waf_blocked_countries` in `waf.tfvars` replaces the list. It does not add to it.
+- **`block_listed_ips` needs the `lists` layer.** Set `waf_ip_blocklist_name` to
+  the `name` of the list in `lists.tfvars`. The plan cannot check the list exists.
+  A wrong name is rejected by Cloudflare at apply. See
+  [Block addresses with an IP blocklist](Lists-Block-Addresses-with-an-IP-Blocklist).
+- **`challenge_undisclosed_bots` may match nothing.** It reads `cf.threat_score`,
+  which `docs/waf-baseline-hld-summary.md` records as deprecated by Cloudflare and
+  always 0. Check Cloudflare's current docs before relying on it.
 
 ## Bespoke rules
 
-For genuinely bespoke logic, write the expression:
+Write the expression yourself in `custom_block_rules`:
+
+```hcl
+waf_policies = {
+  primary = {
+    zone_key = "primary"
+
+    custom_block_rules = [
+      {
+        name        = "Block legacy XML-RPC endpoint"
+        expression  = "http.request.uri.path eq \"/xmlrpc.php\""
+        action      = "block"
+        description = "Unused here and heavily probed."
+      },
+    ]
+  }
+}
+```
+
+- `action` defaults to `block`. Others: `challenge`, `managed_challenge`,
+  `js_challenge`, `log` and `skip`.
+- `description` falls back to `name`. It must be unique in the ruleset.
+- `enabled = false` deploys the rule switched off.
+
+New to Cloudflare expressions? Build and test one in the dashboard under Security,
+then Rules. Paste it here rather than writing it blind.
+
+## Skip rules
+
+A skip rule turns protection off for whatever it matches. Scope it to a path and a
+method, not a whole hostname.
 
 ```hcl
 custom_block_rules = [
   {
-    name        = "Block legacy XML-RPC endpoint"
-    expression  = "http.request.uri.path eq \"/xmlrpc.php\""
-    action      = "block"
-    description = "Unused here and heavily probed."
+    name       = "Payment callback skips rate limiting"
+    expression = "http.request.uri.path eq \"/payments/callback\" and http.request.method eq \"POST\""
+    action     = "skip"
+    logging    = true
+    skip       = { phases = ["http_ratelimit"] }
   },
 ]
 ```
 
-`skip` is not an available action. It needs parameters this repository does not model
-yet, so offering it would produce plans that fail on apply.
+`skip` must set at least one of these:
 
-New to Cloudflare expressions? Build and test one in the dashboard under Security,
-then Rules, and paste the expression here rather than writing it blind.
+| Field | Accepts | Effect |
+|---|---|---|
+| `ruleset` | `"current"` only | Stops the rest of the custom ruleset |
+| `phases` | `http_ratelimit`, `http_request_firewall_managed`, `http_request_sbfm` | Skips whole later phases |
+| `products` | `waf`, `rateLimit`, `uaBlock`, `bic`, `hot`, `securityLevel`, `zoneLockdown` | Skips legacy products |
+
+- Your rules run after the baseline, so a skip cannot undo a baseline block that
+  has already fired.
+- To turn off one managed rule for some traffic, do not use a skip here. Use a
+  managed exception: see [Turn on managed rules](WAF-Turn-On-Managed-Rules).
+- Cloudflare does not log a skip by default. Set `logging = true` so it shows in
+  Security Events. `logging` is only allowed on a skip rule.
 
 ## One policy per zone
 
-Cloudflare allows one entry-point ruleset per phase per zone, so two `waf_policies`
-entries pointing at the same `zone_key` fail the plan. Merge them.
+Cloudflare allows one entry-point ruleset per phase per zone. Two `waf_policies`
+entries with the same `zone_key` fail the plan, so merge them.
 
 ## What the plan will refuse
 
 | Message | Fix |
 |---|---|
-| `Unknown baseline rule name` | Misspelt catalogue entry. The error lists every valid name. |
-| `A baseline WAF rule was selected without the input it depends on` | Fill in `waf_trusted_ip_ranges` or `waf_blocked_countries`. |
+| `Unknown baseline rule name in ...` | Misspelt catalogue name. The message lists every valid one. |
+| `A baseline WAF rule was selected without the input it depends on` | Set the input the message names. |
+| `A baseline custom rule is selected on a zone below the plan that exposes the field it reads` | `block_attack_score` needs a `business` zone. Set the real `zone_tier` or drop the rule. |
 | `Two waf_policies entries target the same zone_key` | Merge the two policies. |
-| `zone_key does not match any entry in var.zones` | A typo, or a policy for a zone you have not declared. Valid keys are listed in the error. |
-| `custom_block_rules[*].action must be one of` | Probably `skip`, which is not supported. |
-| `must leave mitigation_timeout unset or 0` | A log-only rate limit takes no timeout. Delete the line. |
-| `failed to make http request` | The zone does not exist yet. See [Add a zone](Zones-Add-a-Zone#use-two-pull-requests-if-the-zone-also-needs-waf-a-load-balancer-or-an-r2-custom-domain). |
+| `zone_key does not match any entry in var.zones` | Typo, or a zone not in `zones.tfvars`. Valid keys are in the message. |
+| `custom_block_rules[*].action must be one of` | Use one of the listed actions. |
+| `` `skip` must be set when action is "skip", and omitted otherwise `` | Add a `skip` block to a skip rule, or remove it from any other rule. |
+| `A skip rule must say what to skip` | Set `skip.ruleset`, `skip.phases` or `skip.products`. |
+| `skip.rulesets is not accepted in http_request_firewall_custom` | Use a managed exception instead. |
+| `` `logging` is only settable on a skip rule `` | Remove `logging` from a non-skip rule. |
+| `Custom firewall rules must be uniquely labelled` | Two rules share a description. Bot rules are labelled `Bot traffic - <behaviour> (<action>)`. |
+| `Each waf_trusted_ip_ranges entry must be an IPv4/IPv6 address or a CIDR range` | Fix the address, for example `203.0.113.0/24`. |
+| `Each waf_blocked_countries entry must be an uppercase ISO 3166-1 alpha-2 code` | Use codes like `"CN"`, not names. |
+| `failed to make http request` | The zone does not exist at Cloudflare yet. Apply `zones` first. See [Add a zone](Zones-Add-a-Zone). |
 
 ## Related
 
-- [Control bot and AI crawler traffic](WAF-Control-Bot-and-AI-Crawler-Traffic) — the
-  other half of `waf.tfvars`
+- [Layer: WAF](Layer-WAF)
+- [Add a rate limit](WAF-Add-a-Rate-Limit)
+- [Turn on managed rules](WAF-Turn-On-Managed-Rules)
+- [Control bot and AI crawler traffic](WAF-Control-Bot-and-AI-Crawler-Traffic)
 - [Add a zone](Zones-Add-a-Zone)
 - [Troubleshooting](Troubleshooting)

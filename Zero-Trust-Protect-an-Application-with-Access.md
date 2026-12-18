@@ -2,49 +2,15 @@
 
 | | |
 |---|---|
-| **Product** | Cloudflare Zero Trust / Access |
+| **Product** | Cloudflare Zero Trust: Access applications |
 | **File you edit** | `deployment/accounts/<account>/zerotrust.tfvars` |
-| **Layer** | `zerotrust` |
-| **Secrets** | Identity provider secrets come from the pipeline, never the file |
+| **Layer** | `zerotrust` (tier 3, account scoped). See [Layer: zerotrust](Layer-Zero-Trust) |
+| **Prerequisite** | The account has a Zero Trust team name. The hostname has a proxied DNS record |
 | **Read the plan** | As carefully as account governance. A destroy shuts a door somebody is standing at |
 
-Edit `deployment/accounts/<account>/zerotrust.tfvars`. Four things live there:
-the login methods Access offers, the audiences it recognises, the policies it
-evaluates, and the applications those policies protect.
-
-Read a plan from this file as carefully as the
-[account governance](Account-Governance-Grant-Dashboard-Access) one. It
-decides who reaches internal systems, and a destroy here shuts a door somebody
-is standing at.
-
-## Before the first apply on a new account: the team name
-
-Cloudflare Access lives under a team domain, `<team>.cloudflareaccess.com`. An
-account that has never used Zero Trust has not chosen one, and **Terraform
-cannot choose it for you** - the Cloudflare provider updates the Zero Trust
-organization rather than creating it, so there has to be one to update.
-
-Do it once, in the dashboard under Zero Trust, then Settings, then Custom Pages,
-which asks for the team name the first time the section is opened. Then set it
-in the account tree:
-
-```hcl
-zero_trust_team_name         = "acme"
-zero_trust_organization_name = "Acme Internal Applications"
-```
-
-Leave `zero_trust_team_name` out entirely and the layer adopts whatever team
-name the account already has, which is what you want when taking over an account
-somebody configured by hand.
-
-Getting it wrong is worse than it looks, so the plan refuses it. Changing the
-team name renames the team domain: every Access application URL changes, every
-enrolled WARP device has to re-enrol, every bookmark breaks, and the old name is
-released for anybody else to register. If the rename really is intended, set
-`allow_team_name_change = true` in
-`deployment/layers/zerotrust/defaults.auto.tfvars`, apply, and set it back.
-
-## Adding an application
+An application needs three things: a group (who), a policy (the decision) and
+the application itself (what). Add all three to `zerotrust.tfvars`, then open a
+pull request.
 
 ```hcl
 access_groups = {
@@ -77,23 +43,98 @@ access_applications = {
 }
 ```
 
-Keys, not IDs. A policy names its groups by key, an application names its
-policies by key, and a rule names its identity provider by key. Get one wrong
-and the plan fails listing the keys that do exist.
+This example assumes an identity provider with the key `entra_id`. See
+[Add an identity provider](Zero-Trust-Add-an-Identity-Provider).
 
-`policy_keys` is **ordered**. Cloudflare evaluates an application's policies in
-the order they are listed and the first match decides, so a `deny` goes at the
-front. Reordering the list is a real change and will show in the plan.
+## Steps
 
-Two things that catch people out. The hostname's DNS record has to exist and be
-proxied, or the request never reaches Cloudflare and Access never sees it - that
-is a [`dns.tfvars` change in the `zones` layer](DNS-Add-or-Change-a-DNS-Record),
-not here. And `auth_methods = ["mfa"]` means the identity provider asserted the
-user completed multi-factor; it is not Cloudflare prompting for a second factor.
+1. Check the hostname has a DNS record with `proxied = true`.
+   Without it, requests never reach Cloudflare and Access never sees them. See
+   [Add or change a DNS record](DNS-Add-or-Change-a-DNS-Record).
+2. Reuse a group if one already describes the audience. Otherwise add one
+   under `access_groups`.
+3. Reuse a policy if one already says what you need. Otherwise add one under
+   `access_policies` with `decision = "allow"`.
+4. Add the application under `access_applications`. Set `name`, `domain` and
+   `policy_keys`.
+5. Open the pull request and read the plan. Check the application, its
+   destinations and its policy order.
+6. Merge, run `Terraform Apply`, and approve it.
+7. Open the hostname in a private browser window. You should see the Access
+   login page.
+
+Keys, not IDs. A policy names groups by key, and an application names policies
+by key. A wrong key fails the plan and lists the keys that do exist.
+
+## How Access decides
+
+`policy_keys` is ordered. Cloudflare checks the policies in that order and the
+first match decides.
+
+- Put `deny` policies first.
+- Reordering the list is a real change, and the plan shows it.
+
+Inside one policy or group, the three rule sets work like this:
+
+| Rule set | Matches when |
+|---|---|
+| `include` | Any one of its values matches. Required |
+| `require` | Every value matches. Each value is its own rule |
+| `exclude` | Any one value matches. Then the policy does not match, whatever `include` said |
+
+Two values in one `require` field must both be true. Two country codes in
+`require.country_codes` can never both match, so nobody gets in.
+
+`auth_methods = ["mfa"]` means the identity provider said the user did
+multi-factor. Cloudflare does not prompt for a second factor itself.
+
+### Policy decisions
+
+| Decision | Use it for |
+|---|---|
+| `allow` | People who log in and match the rules |
+| `deny` | Refuse matching requests. List it first |
+| `non_identity` | Machines, matched by service token, IP or posture, with no login. See [Create a service token](Zero-Trust-Create-a-Service-Token) |
+| `bypass` | Refused by the platform. It removes login entirely |
+
+## Example: deny first, then allow
+
+```hcl
+access_policies = {
+  block_untrusted_countries = {
+    name     = "Block Untrusted Countries"
+    decision = "deny"
+    include  = { country_codes = ["KP"] }
+  }
+
+  platform_engineers_mfa = {
+    name             = "Platform Engineers with MFA"
+    decision         = "allow"
+    session_duration = "8h"
+    include          = { group_keys = ["platform_engineers"] }
+    require = {
+      auth_methods      = ["mfa"]
+      login_method_keys = ["entra_id"]
+    }
+  }
+}
+
+access_applications = {
+  grafana = {
+    name                 = "Grafana"
+    domain               = "grafana.example.com"
+    policy_keys          = ["block_untrusted_countries", "platform_engineers_mfa"]
+    session_duration     = "8h"
+    app_launcher_visible = true
+  }
+}
+```
+
+Here `require` needs MFA **and** a login through `entra_id`.
 
 ## More than one hostname, or a private one
 
-Add them with `extra_destinations`:
+Add them under `extra_destinations`:
 
 ```hcl
 access_applications = {
@@ -103,11 +144,10 @@ access_applications = {
     policy_keys = ["platform_engineers_mfa"]
 
     extra_destinations = [
-      # Another public hostname the same app answers on. Needs its own proxied
-      # DNS record.
+      # Another public hostname. Needs its own proxied DNS record.
       { uri = "metrics.example.com" },
 
-      # Something only reachable over WARP, by IP range or by SNI.
+      # Reached over WARP, by IP range or by SNI.
       { type = "private", cidr = "10.10.0.0/24", l4_protocol = "tcp", port_range = "5432" },
       { type = "private", hostname = "db.internal" },
     ]
@@ -115,120 +155,73 @@ access_applications = {
 }
 ```
 
-Do not restate `domain` here - the layer adds it to the list itself, and the
-plan fails if you list it twice. That matters more than it looks: Cloudflare
-treats the destinations list as the *complete* set of what Access secures, so an
-application whose list left its own hostname out would look protected in the
-dashboard and would not be.
+- Do not repeat `domain` here. The layer adds it for you, and listing it twice
+  fails the plan.
+- A public entry takes `uri` and nothing else. Wildcards are allowed.
+- A private entry takes `hostname` or `cidr`, never `uri`. A single IP needs
+  `/32`.
+- A `*.` wildcard does not match the bare hostname. List both if you need both.
 
-This replaces `self_hosted_domains`, which Cloudflare deprecated in provider 5.x
-and supported only until 21 November 2025.
+The layer always adds `domain` because Cloudflare treats the destination list
+as the complete set it protects.
 
-## Connecting Microsoft Entra ID
+## Protecting a Pages project
 
-Create an app registration in Entra, then:
+The `pages` layer outputs ready-made entries in `pages_access_applications`.
+Copy them into `access_applications` under the same key. See
+[Layer: Pages](Layer-Pages).
 
-```hcl
-identity_providers = {
-  entra_id = {
-    name = "Entra ID"
-    type = "azureAD"
-    config = {
-      client_id    = "<Application (client) ID>"
-      directory_id = "<Directory (tenant) ID>"
+## Restricting the login page to one provider
 
-      # Without this, Entra never sends group membership and every entra_groups
-      # rule silently matches nobody.
-      support_groups = true
-    }
-    scim_config = {
-      enabled          = true
-      user_deprovision = true
-      seat_deprovision = true
-    }
-  }
-}
-```
+There are two ways. They behave differently.
 
-**The client secret does not go in this file, or in any file.** It reaches
-Terraform from the pipeline as `TF_VAR_identity_provider_secrets`, a JSON object
-keyed the same way as `identity_providers`, held as a secret on the account's
-`zerotrust` apply environment:
+| Setting | Effect |
+|---|---|
+| `login_method_keys` in a policy's `require` | Enforced. Works with a provider created in the same pull request |
+| `allowed_idp_keys` on the application | Only changes which buttons the login page shows |
 
-```
-TF_VAR_IDENTITY_PROVIDER_SECRETS = {"entra_id":"<the client secret>"}
-```
+`allowed_idp_keys` cannot name a provider created in the same run. The plan
+fails with a provider error about unknown values. Apply the provider first, or
+use `login_method_keys`.
 
-A secret typed into a `.tfvars` is committed by the next `git add`, because
-account trees are deliberately committable. The plan fails if a provider that
-needs a secret has no entry, and fails again if there is an entry for a provider
-that no longer exists - a secret nobody rotates is a secret nobody misses.
+## Lock the origin as well
 
-Note that the secret ends up in Terraform state in plain text regardless, along
-with the client secret of every service token, because Cloudflare stores them
-and Terraform records what it sent. That is why state and plan files for this
-layer are treated as credential material rather than configuration. Rotating the
-Entra secret means rotating it in Entra, updating the environment secret, and
-re-applying.
+Access only sees requests that come through Cloudflare. Make the origin check
+the `Cf-Access-Jwt-Assertion` header against the application's AUD tag.
 
-## Giving a machine access
-
-A service token is a client ID and secret pair a caller sends in
-`CF-Access-Client-Id` and `CF-Access-Client-Secret` headers.
-
-```hcl
-service_tokens = {
-  ci_pipeline = { name = "CI Pipeline" }
-}
-
-access_policies = {
-  ci_service_token = {
-    name     = "CI Pipeline Service Token"
-    decision = "non_identity"
-    include  = { service_token_keys = ["ci_pipeline"] }
-  }
-}
-```
-
-`non_identity`, not `allow`: there is no person to authenticate. Set
-`service_auth_401_redirect = true` on any application a machine calls, so a
-failed call gets a 401 rather than a page of login HTML that the caller will
-parse as a successful response.
-
-Cloudflare shows the generated secret once. It is not an output of this layer -
-that would put it in the plan comment on the pull request - so read it from the
-dashboard when the token is first created and put it straight into whatever
-secret store the caller uses.
+Read the AUD from the `access_applications` output, in the
+`<account>-zerotrust-apply` job log.
 
 ## What the plan will refuse
 
-- **`decision = "bypass"`.** It removes authentication entirely from every
-  application the policy is attached to. Restricted by default; allowing it
-  means editing `restricted_policy_decisions` in
-  `deployment/layers/zerotrust/defaults.auto.tfvars` on a pull request that says
-  why.
-- **An email or domain outside the permitted list**, if `allowed_email_domains`
-  is set for this deployment. Only `include` rules are checked - excluding an
-  outside address is not the problem.
-- **An application whose policies all say deny**, which nobody could reach.
-- **A rule set with no conditions in it**, which is a restriction somebody
-  believes is in force and is not.
-- **A key matching nothing** - a group, policy, service token or identity
-  provider key that does not exist.
-- **`group_keys` inside an `access_groups` rule.** A group nesting another group
-  the layer also creates is a Terraform dependency cycle. Use `group_ids` for a
-  group managed elsewhere, or merge the two rule sets.
+| Message starts with | Fix |
+|---|---|
+| `policy_keys does not match any entry in var.access_policies` | Fix the key. The message lists the valid ones |
+| `group_keys does not match any entry in var.access_groups` | Fix the key, or use `group_ids` for a group managed elsewhere |
+| `An identity provider key matches no entry in var.identity_providers` | Fix the key in `entra_groups`, `login_method_keys` or `allowed_idp_keys` |
+| `Each access_applications entry must attach at least one policy` | Add a key to `policy_keys` |
+| `Every policy attached to these applications refuses the request` | Every policy is `deny`. Add an `allow` or `non_identity` policy |
+| `An access_applications[*] entry attaches the same policy twice` | Remove the duplicate |
+| `These rule sets name no conditions at all` | An empty `include`, `exclude` or `require`. Add a condition or remove it |
+| `access_groups[*] rules must not use group_keys` | A group cannot include another group from this file. Use `group_ids`, or merge the rules |
+| `A restricted policy decision was requested` | `bypass` is not allowed. Changing that is a platform pull request that says why |
+| `An Access rule admits an email address or domain outside the permitted domains` | Use an address inside `allowed_email_domains`. Only `include` rules are checked |
+| `An access_applications[*].extra_destinations list names the same destination twice` | Remove the duplicate. Do not restate `domain` |
+| `Each public access_applications[*].extra_destinations[*] must set uri` | Add `uri`, or set `type = "private"` |
+| `A public access_applications[*].extra_destinations[*] entry sets hostname, cidr` | Those are private fields. Set `type = "private"` |
+| `Each private access_applications[*].extra_destinations[*] must set hostname or cidr` | Add one of them and remove `uri` |
+| `Each access_applications[*].extra_destinations[*].cidr must be a CIDR range` | A single address needs `/32` |
+| `Each access_applications[*] entry of a hostname-based type must set domain` | Add `domain` |
+| `Each ip_cidrs entry must be a CIDR range` | Use `203.0.113.10/32`, not a bare address |
+| `Each country_codes entry must be a two-letter ISO 3166-1 country code` | For example `"GB"` |
+| `Two access_applications entries share a name` | Give each application its own `name` |
 
-One more that is a provider limitation rather than a guardrail:
-`allowed_idp_keys` on an application cannot name an identity provider created in
-the same run, and the failure is an unhelpful provider error about unknown
-values. Apply the provider first and the application after, or use
-`login_method_keys` in a policy instead - which is enforced rather than merely
-displayed on the login page.
+The full list for the layer is on [Layer: zerotrust](Layer-Zero-Trust#guardrails).
 
 ## Related
 
-- [Give somebody access to the Cloudflare dashboard](Account-Governance-Grant-Dashboard-Access)
-- [Add or change a DNS record](DNS-Add-or-Change-a-DNS-Record) — the proxied record
-  Access depends on
+- [Layer: zerotrust](Layer-Zero-Trust): team name, defaults, outputs
+- [Add an identity provider](Zero-Trust-Add-an-Identity-Provider)
+- [Create a service token](Zero-Trust-Create-a-Service-Token): for machine callers
+- [Add or change a DNS record](DNS-Add-or-Change-a-DNS-Record): the proxied record Access depends on
 - [Troubleshooting](Troubleshooting#the-apply-ran-but-nothing-works)
