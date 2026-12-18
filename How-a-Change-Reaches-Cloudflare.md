@@ -65,10 +65,11 @@ deployment/accounts/account_a/
 └── wan.tfvars                  Cloudflare WAN: site tunnels and static routes
 ```
 
-Everything under `deployment/layers/` and `modules/` is the engine. If you find
+Everything under `deployment/layers/`, and the modules the layers call from
+their own `terraform-cloudflare-lz-*` repositories, is the engine. If you find
 yourself editing a `.tf` file to configure a customer, stop, because that change
 belongs upstream. See
-[CONTRIBUTING.md](https://github.com/itsharryshelton/CloudflareLandingZone/blob/main/CONTRIBUTING.md).
+[CONTRIBUTING.md](https://github.com/CloudflareLandingZone/cflz-management/blob/main/CONTRIBUTING.md).
 
 ## Which file maps to which layer
 

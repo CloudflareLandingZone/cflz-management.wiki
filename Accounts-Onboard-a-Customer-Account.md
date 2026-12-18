@@ -30,7 +30,7 @@ somebody with repository admin rights.
    `<name>-<layer>-apply` per layer. Each holds a Cloudflare API token scoped to that
    account and that layer, and the apply environments need required reviewers.
    Full details, including the exact token scopes, are in
-   [the workflows README](https://github.com/itsharryshelton/CloudflareLandingZone/blob/main/example-.github/workflows/README.md).
+   [the workflows README](https://github.com/CloudflareLandingZone/cflz-management/blob/main/.github/workflows/README.md).
 
 No workflow edit and no `.tf` edit. The pipeline discovers accounts from the
 directory tree.

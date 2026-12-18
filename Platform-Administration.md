@@ -6,15 +6,15 @@ per account Cloudflare tokens, the GitHub Environments and their reviewers, and
 branch protection with `plan complete` as the required check.
 
 All of it, including exact token scopes and the security trade-offs, is in
-[the workflows README](https://github.com/itsharryshelton/CloudflareLandingZone/blob/main/example-.github/workflows/README.md).
+[the workflows README](https://github.com/CloudflareLandingZone/cflz-management/blob/main/.github/workflows/README.md).
 
 ## Where to go next
 
 | Document | For |
 |---|---|
-| [Workflows README](https://github.com/itsharryshelton/CloudflareLandingZone/blob/main/example-.github/workflows/README.md) | The pipeline, environments, token scopes, security notes |
-| [deployment/README.md](https://github.com/itsharryshelton/CloudflareLandingZone/blob/main/deployment/README.md) | How layers and accounts fit together, and why |
-| [CONTRIBUTING.md](https://github.com/itsharryshelton/CloudflareLandingZone/blob/main/CONTRIBUTING.md) | Changing the Terraform itself rather than a customer's configuration |
+| [Workflows README](https://github.com/CloudflareLandingZone/cflz-management/blob/main/.github/workflows/README.md) | The pipeline, environments, token scopes, security notes |
+| [deployment/README.md](https://github.com/CloudflareLandingZone/cflz-management/blob/main/deployment/README.md) | How layers and accounts fit together, and why |
+| [CONTRIBUTING.md](https://github.com/CloudflareLandingZone/cflz-management/blob/main/CONTRIBUTING.md) | Changing the Terraform itself rather than a customer's configuration |
 
 Looking for what an input does or what values it accepts? Read the `description` and
 `validation` blocks in the relevant layer's `variables.tf`, or the module's. That is

@@ -76,7 +76,7 @@ you if it is short.
 ## Overriding categories
 
 Which categories a behaviour matches is in
-`modules/waf/locals.tf`. If Cloudflare adds one before this repository does,
+`locals.tf` in the [`waf` module](https://github.com/CloudflareLandingZone/terraform-cloudflare-lz-waf/blob/main/locals.tf). If Cloudflare adds one before the module does,
 override it per policy rather than waiting:
 
 ```hcl
