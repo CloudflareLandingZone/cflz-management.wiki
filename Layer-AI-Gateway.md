@@ -95,18 +95,55 @@ dashboard first. See [Adopting a gateway that already exists](#adopting-a-gatewa
 A gateway ID is unique per account. Declaring one that exists fails at apply, after
 the plan was approved.
 
-1. Read `deployment/layers/ai_gateway/imports.tf`. It has the API calls to list what
-   exists, and commented `import` blocks.
-2. Copy the gateway's current settings into `ai_gateway.tfvars` first.
+You adopt it with two inputs in the same `ai_gateway.tfvars`:
+
+| Input | What goes in it |
+|---|---|
+| `ai_gateway_import_keys` | Keys from `ai_gateways` whose gateway already exists. Defaults to `[]`. |
+| `ai_gateway_route_import_ids` | Any unique label to `{ gateway, route, id }`: the gateway key, the route name, and the route's existing generated ID (not its name). Defaults to `{}`. |
+
+```hcl
+ai_gateways = {
+  support_assistant = {
+    gateway_id = "support-assistant"
+    # Copy the rest of the gateway's current settings here.
+  }
+}
+
+ai_gateway_import_keys = ["support_assistant"]
+
+ai_gateway_route_import_ids = {
+  support_default = { gateway = "support_assistant", route = "support-default", id = "0123abcd" }
+}
+```
+
+The route example only works if `support-default` is also declared under that
+gateway's `routes`.
+
+1. Read `deployment/layers/ai_gateway/imports.tf`. It has the API calls that list the
+   gateways and each gateway's route IDs.
+2. Copy the gateway's current settings into `ai_gateways` first.
 3. If the gateway uses BYOK, set `secrets_store_id`. Otherwise the first apply unlinks
    its store.
 4. Use each existing spend limit rule's ID as its key in `spend_limits`, or the apply
    replaces the rule.
 5. Import a route only when its `elements` match the dashboard's JSON view exactly.
-6. Read the first plan carefully. Any dashboard change shows up as a change back.
+6. Add the key to `ai_gateway_import_keys`, and any routes to
+   `ai_gateway_route_import_ids`.
+7. Open a pull request. Read the first plan carefully: look for `to import`, and
+   any dashboard change, which shows up as a change back.
+8. After the apply, you can remove the entries. An entry is a no-op once the gateway
+   or route is in state.
 
-`imports.tf` sits in the layer folder, so it is shared by every account. Ask a
-repository admin before uncommenting it.
+The gateway's import ID is built from its declared `gateway_id`, so you only list
+the key. A route containing a percentage split cannot be adopted.
+
+The entries go in the account's file, never in `imports.tf`. Every account runs the
+same layer code, so an ID written there would be imported in every account.
+
+CI still plans this layer offline for accounts that leave both inputs unset. An
+account that sets either one is skipped in CI's offline plan, because the import
+reads the API. The real plan in the pipeline still runs.
 
 `default` is the gateway Cloudflare creates on its own. On most accounts it already
 exists, so declaring `gateway_id = "default"` means importing it.
@@ -122,6 +159,9 @@ exists, so declaring `gateway_id = "default"` means importing it.
 | `These gateways set authentication = false` | Turn authentication on, or set `allow_unauthenticated_gateways = true` on a pull request that says why. |
 | `ai_gateways keys must be lowercase alphanumeric with underscores` | Use a key like `support_assistant`. The hyphenated name goes in `gateway_id`. |
 | `cloudflare_account_id must be a 32-character hexadecimal Cloudflare account identifier` | Fix the ID in `account.tfvars`. |
+| `Every ai_gateway_import_keys entry must be a key in ai_gateways` | Declare the gateway in `ai_gateways` first, or fix the key's spelling. |
+| `Every ai_gateway_route_import_ids entry must name a gateway key in ai_gateways and a route declared under it` | Fix `gateway` or `route`, or declare the route under that gateway's `routes`. |
+| `ai_gateway_route_import_ids[*].id must be the route's existing ID` | Fill in `id` with the route's generated ID from the routes API call in `imports.tf`. |
 
 ### Module checks
 

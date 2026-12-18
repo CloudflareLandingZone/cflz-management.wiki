@@ -49,8 +49,24 @@ because Cloudflare rejects the second one with a 409.
 | 1 to 99 | The platform baseline (it uses 10 to 60). Refused for your policies. |
 | 100 and up | Your policies in `gateway_policies`. Leave gaps so you can insert later. |
 
+Give each type its own band. The `account_a` sample uses these:
+
+| Type | Band |
+|---|---|
+| `dns` | 1000 to 1199 |
+| `network` | 2000 to 2999 |
+| `http` | 3000 to 3399 |
+
 Gateway walks each type in ascending precedence and stops at the first `allow` or
 `block` that matches. An `allow` placed above a `block` exempts whatever it matches.
+
+## Policy identity is the name
+
+The module keys each policy by its `name`, lower-cased and trimmed.
+
+- Changing `name` destroys and recreates the policy. For a block, that is a moment with no rule.
+- Renaming the `gateway_policies` key changes nothing at Cloudflare. The key is only a handle for the layer's checks and error messages.
+- Two names that differ only in case collide.
 
 ## Inputs at a glance
 
@@ -73,8 +89,9 @@ Full reference: the `description` blocks in
 | `gateway_lists` | Zero Trust lists (DOMAIN, IP, URL, EMAIL and others) that policies read by key. |
 | `gateway_dlp_profiles` | Custom DLP profiles and their regex patterns. |
 | `gateway_dns_locations` | Sites whose DNS is filtered without the client. |
-| `gateway_settings` | Account-wide switches: `tls_decrypt`, `inspection`, `antivirus`, `sandbox`, `block_page` and more. `null` leaves the dashboard in charge. |
+| `gateway_settings` | Account-wide switches: `tls_decrypt`, `inspection`, `antivirus`, `sandbox`, `block_page` and more. `null` leaves the dashboard in charge. Setting it adopts the existing object, see [Adopting what already exists](#adopting-what-already-exists). |
 | `gateway_inspection_certificate` | Generate and activate the root CA. `null` means not managed here. |
+| `gateway_policy_import_ids` | Dashboard policies to adopt instead of copying: policy `name` to its existing rule ID. Empty by default. |
 
 ### Platform defaults in `defaults.auto.tfvars`
 
@@ -84,10 +101,10 @@ request that says why.
 | Input | Default | What it does |
 |---|---|---|
 | `reserved_precedence_ceiling` | `100` | Precedence below this is baseline only. |
-| `restricted_actions` | `[]` | Actions no policy may use, baseline included. |
+| `restricted_actions` | `[]` | Actions no policy may use, baseline included. `["off"]` also refuses the two baseline bypass policies. |
 | `default_block_notification` | On, with a stock message | Client notification on every block that sets none. |
 | `default_untrusted_cert_action` | `"error"` | Added to every HTTP `allow` that sets none. |
-| `allow_uninspected_http_policies` | `false` | Guard: HTTP policies while TLS decryption is off or unmanaged. |
+| `allow_uninspected_http_policies` | `false` | Guard: account or selected baseline HTTP policies while TLS decryption is off or unmanaged. Do Not Inspect (`off`) is not counted. |
 | `allow_dlp_payload_logging` | `false` | Guard: storing matched DLP content in logs. |
 | `allow_disabling_dnssec_validation` | `false` | Guard: turning DNSSEC validation off on a policy. |
 | `allow_untrusted_certificate_pass_through` | `false` | Guard: serving sites with invalid certificates silently. |
@@ -126,6 +143,7 @@ first few words below.
 | `A policy reads a list through a selector that cannot use its type` | DOMAIN lists for domain, host and SNI selectors; IP for IP selectors; URL for `url_list_keys`; EMAIL for `user_email_list_keys`. |
 | `A DLP profile key is not defined in gateway_dlp_profiles` | Add the profile, or name a predefined profile by UUID in `dlp_profile_ids` instead. |
 | `A policy names a DNS location key that gateway_dns_locations does not define` | Add the location, or fix the key. |
+| `Each gateway_policy_import_ids value must be the existing Gateway rule's UUID` | Copy the rule's `id` from the query in `imports.tf`. |
 
 ### Policies
 
@@ -149,7 +167,7 @@ first few words below.
 
 | Message starts with | Fix |
 |---|---|
-| `These HTTP policies are defined while TLS decryption is` | Turn on inspection: see [Turn on TLS inspection](Gateway-Turn-On-TLS-Inspection). For a staged rollout, set `allow_uninspected_http_policies = true` for now. |
+| `These HTTP policies are defined while TLS decryption is` | Turn on inspection: see [Turn on TLS inspection](Gateway-Turn-On-TLS-Inspection). Or drop the HTTP rules until it is on, a baseline one from `gateway_baseline_policies`. For a staged rollout, set `allow_uninspected_http_policies = true` for now. |
 | `TLS decryption is off but these HTTP policies only match on fields that exist after decryption` | The same problem, caught by the module when `gateway_settings` is managed. Same fix. |
 | `settings.body_scanning is configured while settings.tls_decrypt.enabled is false` | Turn on `tls_decrypt`, or drop `body_scanning`. |
 | `settings.certificate.id names an inspection CA while settings.tls_decrypt.enabled is false` | Drop `certificate.id` until inspection is on. |
@@ -176,17 +194,41 @@ first few words below.
 | `Each networks entry must be an IPv4 CIDR of /24 or smaller` | Split a wider range into /24s. |
 | `More than one DNS location sets client_default` | Set it on one location only. |
 
+## Adopting what already exists
+
+`deployment/layers/gateway/imports.tf` adopts existing objects. You never edit that
+file: every account runs it, so the IDs go in each account's `gateway.tfvars`.
+
+| Object | What happens |
+|---|---|
+| Account settings | Adopted automatically whenever `gateway_settings` is set. The import ID is the account ID. No-op once in state. |
+| Policies made in the dashboard | Not matched by name. List them in `gateway_policy_import_ids`, or the layer creates a second copy. A shared precedence fails the create with 409. |
+| Inspection certificate | Not imported. Name an active CA with `gateway_settings.certificate.id` and leave `gateway_inspection_certificate` null. |
+| Lists, DLP profiles, DNS locations | Not imported. Check the dashboard for one of the same name before the first apply. |
+
+To adopt a dashboard policy, map its `name` to its existing rule ID. Names are
+compared lower-cased and trimmed.
+
+```hcl
+gateway_policy_import_ids = {
+  "Block third-party DNS resolvers" = "00000000-0000-0000-0000-000000000000"
+}
+```
+
+1. List the existing rules with the API query in the comments of `imports.tf`. It needs a read token.
+2. Add a policy with the same `name` to `gateway_policies`, or select the matching baseline.
+3. Add the entry above, open a pull request, and check the plan shows an import, not a create.
+4. A name that matches no defined policy fails the plan.
+5. Remove the entry on a later pull request, once the apply has adopted it.
+
+Setting `gateway_settings` back to `null` drops the object from state. Its last
+configuration stays at Cloudflare.
+
 ## Known gaps in the code
 
-Check these before you copy from the sample account files.
-
-- **The `account_a` sample cannot plan as shipped.** Its DNS, network and HTTP policies reuse 100, 110, 120 and 130, and its header comment says each type has its own sequence. The module requires unique numbers across the account.
-- **`account_a` also defines HTTP policies with `gateway_settings` unset.** That trips the uninspected HTTP guard.
-- **`settings.add_headers` is not an input.** The two tenant restriction policies in `account_a` set it, but the layer does not declare it, so Terraform discards it. Enabled, they would be plain `allow` rules that add no headers.
-- **No `imports.tf` in this layer.** `gateway.tf` and `variables.tf` say the settings object is imported, but nothing does it. See [Turn on TLS inspection](Gateway-Turn-On-TLS-Inspection).
-- **Baseline HTTP policies escape the layer's uninspected HTTP check** while `gateway_settings` is `null`. Only `gateway_policies` are checked then.
-- **Renaming:** the module keys each policy by its lower-cased `name`. Changing `name` destroys and recreates the policy. The layer's description says the key does this; the module code says otherwise.
-- **The `policy_precedence` output description** says precedence is per type. It is not.
+- **`settings.add_headers` is not an input.** The two tenant restriction policies in `account_a` set it, but neither the layer nor the module declares it, so Terraform discards it. Enabled, they would be plain `allow` rules that add no headers. `account_a` ships them disabled with a "DO NOT ENABLE YET" comment.
+- **The `policy_precedence` output description** says precedence is per type. It is not: it is unique across the account.
+- **A `schedule` on an `http` or `network` policy is not refused by the plan.** Cloudflare accepts `schedule` only on `dns` and `resolver` policies (module comment). The plan only refuses it on `egress`. That is why `account_a`'s streaming rule is a DNS policy.
 
 ## Related
 

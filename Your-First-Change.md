@@ -27,6 +27,7 @@ dns_config = {
     dns_records = [
       { name = "@", type = "A", content = "203.0.113.10", ttl = 1, proxied = true },
       { name = "www", type = "CNAME", content = "example.com", ttl = 1, proxied = true },
+      # ... the zone's other records stay as they are ...
       { name = "docs", type = "CNAME", content = "example.com", ttl = 1, proxied = true },
     ]
   }
@@ -52,6 +53,8 @@ at plan time, so it cannot plan without a token. The job summary says no
 offline-plannable layer was affected. That is expected.
 
 If `CI` fails, the problem is usually in the file you edited, and the log names it.
+For example, `config guards` stops a change that sets `dns_config` in a second file
+as well. See [A file feeds more than one layer](Troubleshooting#a-file-feeds-more-than-one-layer).
 
 ## 3. Optional: preview the plan
 

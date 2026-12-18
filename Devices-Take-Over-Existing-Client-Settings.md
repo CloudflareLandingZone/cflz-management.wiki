@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Product** | Cloudflare One Client (WARP) device settings and device profiles |
-| **File you edit** | `deployment/accounts/<account>/devices.tfvars`, and `deployment/layers/devices/imports.tf` only if the account has custom profiles made in the dashboard |
+| **File you edit** | `deployment/accounts/<account>/devices.tfvars` |
 | **Layer** | `devices` (tier 2, account scoped) |
 | **Prerequisite** | The `<account>-devices-apply` environment and its token exist. See [Platform administration](Platform-Administration) |
 | **Read the plan** | Line by line. The first apply can change every enrolled device at once |
@@ -38,7 +38,7 @@ Copy the real values from the dashboard. The values above are placeholders.
 |---|---|
 | `device_settings` | Cannot be imported. The first apply writes it from your file alone |
 | `device_default_profile` | Imported by `imports.tf`, then updated to match your file |
-| Custom profiles from the dashboard | Not matched by name. Without an import, the layer creates a second profile |
+| Custom profiles from the dashboard | Not matched by name. List them in `device_custom_profile_import_ids`, or the layer creates a second profile |
 | Split tunnel and fallback lists | Written whole. Anything you do not list is gone |
 
 An attribute you leave unset is not left alone. The provider sends its own
@@ -59,19 +59,35 @@ default, such as `captive_portal = 180`, and the plan shows it as a change.
    step 7.
 5. Add each one to `device_custom_profiles` with the same name, precedence and
    match. Then find its policy ID. The API query is in the comments of
-   `deployment/layers/devices/imports.tf`. It needs a read token, so ask a
-   platform admin if you do not hold one.
-6. In `imports.tf`, uncomment the custom profile `import` block. Map each
-   logical key to its existing policy ID.
+   `deployment/layers/devices/imports.tf`. It needs a read token.
+6. In the same `devices.tfvars`, map each `device_custom_profiles` key to its
+   existing policy ID in `device_custom_profile_import_ids` (example below).
+   Do not edit `imports.tf`: every account runs it.
 7. Open the pull request. In the plan, check:
-   - the default profile shows as imported, not created;
+   - the default profile, and each custom profile you listed, shows as
+     imported, not created;
    - `device_settings` shows the four switches with the values you copied;
    - every other changed attribute on the default profile is one you meant.
 8. Approve the apply.
 9. Read the `device_settings` output. `gateway_proxy_enabled = false` means no
    Gateway network or HTTP policy sees device traffic.
-10. Once the custom profiles are in state, empty the `import` map in
-    `imports.tf` again on a follow-up pull request.
+10. Once the custom profiles are in state, remove
+    `device_custom_profile_import_ids` on a follow-up pull request. An entry
+    left in place does nothing.
+
+## Adopting dashboard custom profiles
+
+The key on the left must be a key in `device_custom_profiles`. The value is the
+profile's existing policy ID.
+
+```hcl
+device_custom_profile_import_ids = {
+  engineering = "00000000-0000-0000-0000-000000000000"
+}
+```
+
+The import ID becomes `<account_id>/<policy_id>`. After the import, the profile
+is held to that `device_custom_profiles` entry.
 
 ## The lock-down switches change on purpose
 
@@ -94,6 +110,8 @@ the pull request.
 | `device_settings.external_emergency_signal.interval must be a duration such as "30s", "5m" or "2m30s"` | Use that format, 30 seconds or more |
 | `These profiles use a client mode outside allowed_device_service_modes` | The dashboard profile uses a mode the platform does not allow. Use `warp`, or get the mode allowed on its own pull request |
 | `names no match selector and would apply to every device` | A dashboard profile that matched everyone. Give it a real match, or fold its settings into the default profile |
+| `Every device_custom_profile_import_ids key must match an entry in device_custom_profiles` | Add the profile to `device_custom_profiles` under that key, or fix the key |
+| `device_custom_profile_import_ids values must be existing policy IDs` | The value is empty. Copy the `policy_id` from the `imports.tf` query |
 
 ## Stopping management later
 

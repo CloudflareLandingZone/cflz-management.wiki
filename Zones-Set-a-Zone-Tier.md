@@ -42,7 +42,7 @@ Other layers need it and only get the inventory file. They never see `zone_confi
 | Layer | What it gates on the tier |
 |---|---|
 | `zones` | `bot_management` fields, see below |
-| `waf` | `bot_traffic` (Pro or above by default), managed rulesets (Enterprise by default), some baseline rules, `account_waf` zones (Enterprise only) |
+| `waf` | `bot_traffic` (Pro or above by default), managed rulesets (Pro or above by default), some baseline rules (`challenge_undisclosed_bots` needs Enterprise), `account_waf` zones (Enterprise only) |
 | `logpush` | Zone-scoped jobs (Enterprise by default) |
 
 Each layer has its own `default_zone_tier`, all `free`. Set `zone_tier` on every

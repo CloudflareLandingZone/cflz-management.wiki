@@ -38,9 +38,34 @@ Do not copy `account_a` examples you do not mean. In particular:
   happen by accident on a first apply.
 - The example Access application points at a hostname the account does not own.
 - The example WAN tunnels point at documentation addresses that belong to nobody.
+- The example `gateway.tfvars` generates an inspection certificate and turns TLS
+  decryption on in one go. On a real account that gives every user a certificate
+  error until their devices trust the new root. The file's comments describe the
+  two-step rollout.
 
-Each file must assign variables from one layer only. See
+Each file must assign variables from one layer only, and each variable must be
+assigned in one file only. See
 [Which file goes to which layer](How-a-Change-Reaches-Cloudflare#which-file-goes-to-which-layer).
+
+## If the account already has resources
+
+An account that has been used through the dashboard usually has some of these
+already. Adopt them in the same pull request, or the first apply creates second
+copies or fails on a name that is taken.
+
+| Already in the dashboard | What to do |
+|---|---|
+| Gateway settings | Nothing extra. Setting `gateway_settings` adopts them. Read the first plan for fields it would clear |
+| Gateway policies | Map each policy `name` to its rule ID in `gateway_policy_import_ids` |
+| Custom device profiles | Map each key to its policy ID in `device_custom_profile_import_ids` |
+| Turnstile widgets | Map each key to its sitekey in `turnstile_widget_import_ids` |
+| Notification policies or webhooks | Map each key to its ID in `notification_policy_import_ids` or `notification_webhook_import_ids` |
+| Pages projects | List them in `pages_project_import_keys`, their domains in `pages_domain_import_hostnames`, and the domains' CNAME record IDs in `pages_dns_record_import_ids` |
+| AI gateways | List them in `ai_gateway_import_keys`, and routes in `ai_gateway_route_import_ids` |
+
+Each variable goes in that layer's own file, such as `turnstile.tfvars`. The layer's
+`imports.tf` has the API query that lists the existing IDs. See
+[Adopting what already exists](How-a-Change-Reaches-Cloudflare#adopting-what-already-exists).
 
 ## Administration, before the apply
 
@@ -96,6 +121,7 @@ manual `Terraform Plan`. The apply handles it for you.
 | `Missing expression` on `<value for var.identity_provider_secrets>` | `TF_VAR_IDENTITY_PROVIDER_SECRETS` is not set in `<name>-plan`. Set it, to `{}` if there are none. |
 | `no layer declares the variables in <file>` | CI's `config guards`: a file assigns a variable no layer declares. Fix the name, or delete the file. |
 | `assigns variables from more than one layer` | One file mixes two layers' variables. Split it. |
+| `<variable> is assigned in both <file> and <file>` | Two files set the same variable, for example an older `dns.tfvars` that assigns `zone_config` next to a `zone_config.tfvars`. Keep it in one file. |
 
 ## Related
 

@@ -87,7 +87,16 @@ The check looks for those words anywhere in the expression. It cannot tell wheth
 the cookie is the right one, so make sure it is.
 
 Signed or single-use download URLs are also per user. Bypass them with `cache = false`
-rather than caching them.
+rather than caching them. Put the bypass after any broad caching rule, because the
+last matching rule wins.
+
+```hcl
+{
+  name       = "Bypass cache for tokenised downloads"
+  expression = "http.request.uri.path contains \"/download\" and http.request.uri.query contains \"token=\""
+  cache      = false
+},
+```
 
 ## What the plan will refuse
 

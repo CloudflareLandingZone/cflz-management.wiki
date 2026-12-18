@@ -53,6 +53,7 @@ You set these in `devices.tfvars`:
 | `device_settings` | Account-wide client switches. All four switches are required once you set it |
 | `device_default_profile` | Settings for every device no custom profile matches. Adopted by `imports.tf` |
 | `device_custom_profiles` | Map of custom profiles. The key is the state address: renaming it recreates the profile |
+| `device_custom_profile_import_ids` | Custom profiles made in the dashboard, to adopt: a `device_custom_profiles` key to its existing policy ID. Empty by default |
 
 Each profile takes the same settings. The ones you will use most:
 
@@ -117,6 +118,8 @@ The module calls your `device_custom_profiles` `custom_profiles`, and your
 | `A custom_profiles[*].match value is empty or contains a double quote` | Remove the empty value or quote. Use `match_expression` for anything hand-written |
 | `Each custom_profiles[*].match.os_names entry must be one of` | Use `windows`, `mac`, `linux`, `android`, `ios` or `chromeos` |
 | `device_settings.external_emergency_signal.url must be an https:// URL whose host is an IPv4 or bracketed IPv6 literal` | Use an IP address in the URL, not a hostname |
+| `Every device_custom_profile_import_ids key must match an entry in device_custom_profiles` | Add the profile under that key, or fix the key |
+| `device_custom_profile_import_ids values must be existing policy IDs` | The value is empty. Copy the ID from the query in `imports.tf` |
 | Terraform's `attribute "..." is required` on `device_settings` | State all four switches. See [Take over existing client settings](Devices-Take-Over-Existing-Client-Settings) |
 
 ## Things that behave differently
@@ -126,8 +129,9 @@ The module calls your `device_custom_profiles` `custom_profiles`, and your
   `lifecycle { destroy = false }` in the same change.
 - **Removing `device_default_profile` or a `fallback_domains` list** drops it
   from state and leaves its last configuration at Cloudflare.
-- **Dashboard-made custom profiles** are not matched by name. Import them first,
-  or the layer creates a second profile. See
+- **Dashboard-made custom profiles** are not matched by name. Adopt them with
+  `device_custom_profile_import_ids` in `devices.tfvars`, or the layer creates a
+  second profile. See
   [Take over existing client settings](Devices-Take-Over-Existing-Client-Settings).
 - **This layer is not in CI's offline plan**, because the default profile import
   reads Cloudflare at plan time. The real plan on the pull request still runs.

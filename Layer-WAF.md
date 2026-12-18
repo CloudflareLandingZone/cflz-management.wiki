@@ -68,6 +68,7 @@ The full reference is the `description` and `validation` blocks in
 | `managed_rulesets` | Other managed rulesets, by raw Cloudflare ruleset ID. |
 | `managed_exceptions` | Your own exceptions to managed rules. |
 | `bot_traffic` | Actions for verified `search`, `agent` and `training` bots. |
+| `bot_management_enabled` | Default `false`. Set `true` only once the zone's Bot Management add-on is confirmed. Any rule reading `cf.bot_management.*` needs it. |
 | `custom_ruleset_name`, `rate_limit_ruleset_name`, `managed_ruleset_name` | Dashboard names. Optional. |
 
 **Account-wide settings that feed the catalogue:**
@@ -92,7 +93,7 @@ The full reference is the `description` and `validation` blocks in
 |---|---|---|
 | `default_zone_tier` | `free` | Plan assumed for a zone with no `zone_tier`. Must match the `zones` layer. |
 | `bot_traffic_min_tier` | `pro` | Lowest plan allowed to use `bot_traffic`. |
-| `managed_rules_min_tier` | `enterprise` | Lowest plan allowed to use managed rulesets. Set in `defaults.auto.tfvars`; the variable's own default is `pro`. |
+| `managed_rules_min_tier` | `pro` | Lowest plan allowed to use managed rulesets. Pro is Cloudflare's published floor for both managed rulesets. |
 
 **Account-level WAF:**
 
@@ -101,7 +102,7 @@ The full reference is the `description` and `validation` blocks in
 | `account_waf_enabled` | `false` | Turn on account-level rulesets. Needs the account-level WAF entitlement. |
 | `account_waf_baseline_custom_rules` | `block_known_exploit_paths`, `block_disallowed_methods`, `block_attack_score` | Catalogue rules run at account level. |
 | `account_waf_baseline_managed_rulesets` | `cloudflare_managed`, `owasp_core` | Managed rulesets run at account level. |
-| `account_waf` | `{}` | `zone_keys`, your own `custom_rules`, `managed_rulesets` and `managed_exceptions`. |
+| `account_waf` | `{}` | `zone_keys`, `bot_management_enabled`, your own `custom_rules`, `managed_rulesets` and `managed_exceptions`. |
 
 ## Evaluation order
 
@@ -149,7 +150,8 @@ The plan stops on these. Messages are shortened; the real one names the policy.
 | `zone_key does not match any entry in var.zones` | Typo, or a zone missing from `zones.tfvars`. Valid keys are in the message. |
 | `Unknown baseline rule name in ...` | Misspelt catalogue name. The message lists every valid one. |
 | `A baseline WAF rule was selected without the input it depends on` | Set the input the message names, for example `waf_trusted_ip_ranges`. |
-| `A baseline custom rule is selected on a zone below the plan that exposes the field it reads` | `block_attack_score` needs `business`. Set the real `zone_tier`, or drop the rule. |
+| `A baseline custom rule is selected on a zone below the plan that exposes the field it reads` | `block_attack_score` needs `business`, `challenge_undisclosed_bots` needs `enterprise`. Set the real `zone_tier`, or drop the rule. |
+| `A WAF rule reads a cf.bot_management.* field where the Bot Management add-on has not been confirmed` | Once the add-on is confirmed, set `bot_management_enabled = true` on the policy (`account_waf.bot_management_enabled` for account-level rules). Otherwise drop the rule. |
 | `Managed rulesets are configured on a zone below managed_rules_min_tier` | Set the real `zone_tier`, or drop the managed rulesets for that policy. |
 | `bot_traffic is configured on a zone below bot_traffic_min_tier` | Set the real `zone_tier`, or drop `bot_traffic`. |
 | `A baseline managed exception has nothing to skip` | Add the managed ruleset the exception targets, or drop the exception. |

@@ -58,7 +58,10 @@ The pipeline routes a file by the input it assigns, not by its name.
 | `tags.tfvars` | `resource_tags` | `zones`, `zerotrust`, `r2`, `workers` and `d1` |
 
 An older account may assign `zone_config` in `dns.tfvars` instead. This layer reads
-it all the same. `account_b` in the example tree is laid out this way.
+it all the same. Both example accounts now use a separate `zone_config.tfvars`.
+
+Each input must come from one file. If two files passed to this layer assign
+`zone_config`, the pipeline stops rather than let the last file win.
 
 ## Inputs at a glance
 
@@ -82,10 +85,14 @@ What a `zone_config` entry can set:
 | `tls_1_3` | `on`, `off` or `zrt` (adds 0-RTT). |
 | `always_use_https` | `on` or `off`. |
 | `dnssec` | `true` signs the zone. See [Turn on DNSSEC](Zones-Turn-On-DNSSEC). |
-| `zone_settings` | Extra `setting_id = "value"` pairs, strings only. |
+| `zone_settings` | Extra `setting_id = "value"` pairs, strings only. Any setting without its own attribute above, such as `security_level`, goes here. |
 | `bot_management` | The zone's whole bot posture. Replaces the platform default, it does not merge. |
 | `manage_subscription` | `true` lets Terraform change this zone's rate plan. Changes billing. |
 | `dns_records` | Legacy. Use `dns.tfvars`. |
+
+A key placed directly on the zone, outside this list, is not part of the input's
+type. Terraform drops it without an error. Write `zone_settings = { security_level = "high" }`,
+not `security_level = "high"`.
 
 The full reference is in `deployment/layers/zones/variables.tf`, and the two
 modules' `variables.tf`.
@@ -145,6 +152,7 @@ zone's current bot settings alone.
 | `bot_management sets fight_mode = true alongside` ... | Bot Fight Mode and Super Bot Fight Mode are one control. Set `fight_mode` or the `sbfm_*` fields, not both. |
 | `bot_management.<field> must be one of:` ... | Use a value from the message. |
 | `resource_tags in accounts/<account>/tags.tfvars:` ... | The message lists each problem: an unknown zone key, a bad tag key, a pipeline key, a value too long or not in `allowed_values`. |
+| `zone_config is assigned in both` ... `Terraform keeps only the last one. Assign each variable in one file.` | Two account files assign `zone_config`, usually an older `dns.tfvars` and a new `zone_config.tfvars`. Keep one file. On an older account, that is `dns.tfvars` until its records have moved. |
 | `BILLING: this run manages the Cloudflare rate plan for N zone(s)` | A warning, not an error. The apply will change rate plans. See [Set a zone's tier](Zones-Set-a-Zone-Tier#managing-subscriptions-changes-billing). |
 
 If an account still keeps records in `zone_config`, the record checks on

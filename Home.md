@@ -179,6 +179,7 @@ Every layer has its own file in `deployment/accounts/<account>/` and its own sta
 | Task | Who |
 |---|---|
 | [Onboard a customer account](Accounts-Onboard-a-Customer-Account) | You, plus a repository admin |
+| [Adopt resources that already exist](How-a-Change-Reaches-Cloudflare#adopting-what-already-exists) | You, in the layer's `.tfvars` file |
 | [Run a workflow by hand](Pipeline-Run-a-Workflow-Manually) | Anyone with write access |
 | [Platform administration](Platform-Administration) | Repository admin, one time |
 

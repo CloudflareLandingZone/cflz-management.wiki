@@ -116,18 +116,60 @@ These are the files in `deployment/accounts/account_a/`.
 | `workers.tfvars` | `worker_scripts`, `kv_namespaces`, `queues` | [`workers`](Layer-Workers) |
 | `zerotrust.tfvars` | `access_applications`, `access_policies`, `access_groups`, `identity_providers`, `service_tokens`, `zero_trust_team_name`, `zero_trust_organization_name` | [`zerotrust`](Layer-Zero-Trust) |
 
-Three rules follow from routing by variable:
+Four rules follow from routing by variable:
 
 - **One file, one layer's variables.** A file that assigns variables from two layers
   stops the run with `assigns variables from more than one layer`. Split it.
+- **One variable, one file.** Two files that assign the same variable stop the run
+  with `<variable> is assigned in both <file> and <file>, both passed to <layer>`.
+  Terraform would keep only the last file's value. Move the variable into one file.
 - **A file no layer claims fails CI.** The `config guards` job reports
   `no layer declares the variables in <file>`.
 - **A file that assigns nothing is skipped.** A fully commented-out file is a template,
   not an error.
 
+The `config guards` job checks the first two rules for every account and layer on
+every pull request, so the error shows up there, not at apply time. A layer's own
+`defaults.auto.tfvars` is not part of the check: an account file is meant to
+override a platform default.
+
 An older account may still have a `dns.tfvars` that assigns `zone_config`. The `zones`
-layer reads that file, not `dns`. See
+layer reads that file, not `dns`. If the account also has a `zone_config.tfvars`, the
+two files clash on `zone_config` and the run stops. See
 [Layer: DNS](Layer-DNS#which-layer-reads-dnstfvars).
+
+## Adopting what already exists
+
+Some layers can adopt resources made in the dashboard instead of creating a second
+copy. You list them in the account's own file for that layer, never in the layer's
+`imports.tf`, because every account runs the same layer code.
+
+| File | Variable | What it adopts |
+|---|---|---|
+| `ai_gateway.tfvars` | `ai_gateway_import_keys`, `ai_gateway_route_import_ids` | Gateways and their dynamic routes |
+| `devices.tfvars` | `device_custom_profile_import_ids` | Custom device profiles |
+| `gateway.tfvars` | `gateway_policy_import_ids` | Gateway policies, keyed by policy `name` |
+| `notifications.tfvars` | `notification_policy_import_ids`, `notification_webhook_import_ids` | Notification policies and webhooks |
+| `pages.tfvars` | `pages_project_import_keys`, `pages_domain_import_hostnames`, `pages_dns_record_import_ids` | Pages projects, their custom domains and the domains' CNAMEs |
+| `turnstile.tfvars` | `turnstile_widget_import_ids` | Turnstile widgets |
+
+For example, in `turnstile.tfvars`:
+
+```hcl
+turnstile_widget_import_ids = {
+  primary = "0x4AAAAAAA0000000000000"
+}
+```
+
+The key must already be in `turnstile_widgets`. The import happens in the normal
+plan and apply. An entry does nothing once the resource is in state, so remove it
+after the apply that adopted it. Each layer page has the details, and
+[Adopt Turnstile widgets that already exist](Turnstile-Adopt-Existing-Widgets) walks
+through one end to end.
+
+Two imports need no list. The `gateway` layer adopts the account's Gateway settings
+whenever `gateway_settings` is set, and the `devices` layer adopts the default device
+profile whenever `device_default_profile` is set.
 
 ## Related
 

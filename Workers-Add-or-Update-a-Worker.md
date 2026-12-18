@@ -67,7 +67,8 @@ A Worker can have any mix of these, or none (for example a queue consumer).
 ### Routes
 
 - Pattern is host and path, no scheme: `www.example.com/*`.
-- The host must sit inside the zone that `zone_key` names.
+- The host must sit inside the zone that `zone_key` names: the zone's domain, or a name ending in `.<domain>`.
+- A leading `*` is Cloudflare's prefix wildcard. `*example.com/*` covers the apex and every subdomain, `*.example.com/*` only subdomains.
 - The host needs a proxied DNS record in `dns.tfvars`, or no traffic reaches the Worker. See [Add or change a DNS record](DNS-Add-or-Change-a-DNS-Record).
 
 ### Custom domains
@@ -118,8 +119,8 @@ Renaming the key or `name` also shows as a destroy and create. Treat that with s
 | `Two worker_scripts entries share a name` | Names are unique per account, ignoring case. |
 | `script_name must be 1-63 characters of lowercase letters, numbers, hyphens or underscores` | Fix `name`. |
 | `zone_key does not match any entry in var.zones` | Use a key from `zones.tfvars`. |
-| `A route pattern's hostname is not inside the zone it references` | Point `zone_key` at the zone that holds the host. |
-| `A custom domain hostname is not inside the zone it references` | Same fix. |
+| `A route pattern's hostname is not inside the zone it references` | Point `zone_key` at the zone that holds the host. The host must be the zone's domain or end in `.<domain>`. A leading `*` is allowed: `*example.com/*` and `*.example.com/*` both pass for `example.com`. |
+| `A custom domain hostname is not inside the zone it references` | Point `zone_key` at the right zone. The hostname must be the zone's domain or end in `.<domain>`. For `example.com`, `app.example.com` passes. A different domain that only ends in the same letters fails. |
 | `A routes[*].pattern includes a scheme` | Drop `https://`. |
 | `Two Workers claim the same route pattern` | One route per pattern across all Workers. |
 | `A route and a custom domain claim the same hostname` | Use one or the other for that host. |

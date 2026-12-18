@@ -31,13 +31,26 @@ Settings, then Secrets and variables, then Actions.
 | `R2_SECRET_ACCESS_KEY` | Secret | Its secret |
 | `DRIFT_ISSUE_ASSIGNEES` | Variable, optional | GitHub logins assigned to the drift issue |
 | `DRIFT_ISSUE_MENTION` | Variable, optional | A user or team mention for the drift issue |
-| `MODULES_APP_ID` | Variable, see below | The modules-reader GitHub App ID |
-| `MODULES_APP_PRIVATE_KEY` | Secret, see below | That App's private key, the whole `.pem` |
+| `MODULES_APP_ID` | Variable, private module forks only | The modules-reader GitHub App ID |
+| `MODULES_APP_PRIVATE_KEY` | Secret, private module forks only | That App's private key, the whole `.pem` |
 
-The docs say the two `MODULES_APP_*` settings are only needed for private module
-forks. The input check in `_terraform-run.yml` lists them as required, though, and
-fails a plan or apply with `missing variable MODULES_APP_ID` when they are unset.
-Check that step before you leave them out.
+Leave the two `MODULES_APP_*` settings unset unless you use private module forks.
+Every layer takes its modules from the public Terraform Registry, so the
+`modules-auth` action skips itself and no workflow asks for them.
+
+If you point the layers at private forks:
+
+1. Create the modules-reader GitHub App, as the
+   [workflows README](https://github.com/CloudflareLandingZone/cflz-management/blob/main/.github/workflows/README.md#reading-the-private-modules-repository)
+   describes.
+2. Set both settings above.
+3. Set the `repository` input's default in `.github/actions/modules-auth/action.yml`
+   to the fork names, comma-separated. No workflow passes it, so the default is what
+   every job uses.
+
+From then on `modules-auth` checks the two settings before `terraform init`. A
+missing one fails the run with `variable MODULES_APP_ID is empty or not set` or
+`secret MODULES_APP_PRIVATE_KEY is empty or not set`.
 
 ## 3. Environments
 

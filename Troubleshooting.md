@@ -15,6 +15,7 @@ Start with the list below. If your message is not there, jump to
 | `missing secret ...`, or `Missing expression` on `<value for var....>` | A secret is not set. Every `TF_VAR_*` layer secret lives in the `<account>-plan` environment, not in an apply environment. | Ask a repository admin to set it. See [Token and secret problems](#token-and-secret-problems). |
 | A tier 3 layer fails on `data.cloudflare_zone.this` | The zone is in `zones.tfvars` but has not been applied yet. | Run Terraform Apply with `layer = all`, or apply `zones` first. See [A tier 3 layer cannot find the zone](#a-tier-3-layer-cannot-find-the-zone). |
 | `assigns variables from more than one layer` | One `.tfvars` file sets inputs that belong to two layers. | Split it so each file feeds one layer. See [A file feeds more than one layer](#a-file-feeds-more-than-one-layer). |
+| `is assigned in both ... both passed to <layer>` | Two `.tfvars` files in one account set the same input. | Keep the input in one file. See [A file feeds more than one layer](#a-file-feeds-more-than-one-layer). |
 | You merged, but nothing changed at Cloudflare | Merging does not start an apply. | Run the Terraform Apply workflow by hand. See [Nothing ran after the merge](#nothing-ran-after-the-merge). |
 
 ## Pipeline problems
@@ -27,8 +28,10 @@ that read Cloudflare at plan time. A green CI does not prove the live plan will 
 | Check or message | What happened |
 |---|---|
 | `terraform fmt` | Formatting only. The log prints the exact diff, so apply it by hand. The official Terraform extension for VS Code formats on save. |
-| `Every account var file is claimed by at least one layer` (`no layer declares the variables in ...`) | A file in an account folder assigns a variable no layer declares, or splits its variables across two layers. One file feeds one layer. |
+| `Every account var file is claimed by at least one layer` (`no layer declares the variables in ...`) | A file in an account folder assigns a variable no layer declares. Fix the name, or delete the file. |
+| `Each layer gets each variable from one var file` | Two files in one account assign the same variable, or one file mixes two layers' variables. The error names the account, the layer and the files. See [A file feeds more than one layer](#a-file-feeds-more-than-one-layer). |
 | `Nothing secret is tracked in git` | A state file, a saved plan, a `terraform.tfvars` or a `*.local.tfvars` is tracked, or a `.gitignore` edit broke the rules. Remove the file from git. |
+| `... is not one of the opt-in variables its ci-offline-plan marker lists` | A layer code change, not an account change. An import in an `imports.tf` with a `# ci-offline-plan: opt-in-imports` line (today `ai_gateway` and `turnstile`) loops over a variable that line does not name. Add the variable to the line, or loop over a listed one. |
 
 ### Token and secret problems
 
@@ -44,6 +47,7 @@ environment per layer. Each holds its own `CLOUDFLARE_API_TOKEN`.
 | `403` on a plan | The read-only plan token lacks the `Read` permission for that product. A new layer needs another product's `Read`. |
 | `403 request is not authorized` on an apply | The layer's apply token lacks an `Edit` permission. For `rules` it is often one rule type only. See [Layer: rules](Layer-Rules#guardrails). |
 | `Missing expression` on `<value for var.identity_provider_secrets>` | Set `TF_VAR_IDENTITY_PROVIDER_SECRETS` in `<account>-plan`. Use `{}` if there are none. |
+| `variable MODULES_APP_ID is empty or not set`, or the same for `MODULES_APP_PRIVATE_KEY` | Only on a repository that reads private module forks. A repository admin sets both. See [Platform administration](Platform-Administration#2-repository-variables-and-secrets). |
 | A layer's own check names a missing secret | Add it under the same key to the `TF_VAR_*` secret in `<account>-plan`. The plan reads it; the apply reuses the saved plan. |
 
 The full list is in
@@ -100,6 +104,21 @@ file name. A file that assigns inputs from two layers stops the run with
 
 An older account may still keep records under `zone_config` in `dns.tfvars`. That file
 then feeds `zones`, not `dns`. See [Layer: DNS](Layer-DNS#which-layer-reads-dnstfvars).
+
+Each input must also be set in one file only. Two files that both assign it stop the
+run:
+
+```
+ERROR: zone_config is assigned in both .../dns.tfvars and .../zone_config.tfvars, both passed to zones.
+       Terraform keeps only the last one. Assign each variable in one file.
+```
+
+Terraform would use one file's value and drop the other without a word. Move
+everything for that input into one file. A layer's `defaults.auto.tfvars` does not
+count: overriding a platform default from an account file is intended.
+
+CI's `config guards` job runs this check for every account and layer on each pull
+request.
 
 ### The plan wants to destroy something
 
@@ -196,6 +215,7 @@ Task page refusals: [Give somebody dashboard access](Account-Governance-Grant-Da
 | `ai_gateways keys must be lowercase alphanumeric with underscores` | Use a key like `support_assistant`. The hyphenated name goes in `gateway_id`. |
 | `Cloudflare only offers dynamic routing, BYOK and Zero Data Retention on an authenticated gateway` | Turn `authentication` on, or drop `routes`, `secrets_store_id` and `zero_data_retention`. |
 | `is not a valid routing graph` | The message lists what is wrong. See [Add a dynamic route](AI-Gateway-Add-a-Dynamic-Route). |
+| `Every ai_gateway_import_keys entry must be a key in ai_gateways` | Declare the gateway in `ai_gateways` first, with its existing `gateway_id`. Routes in `ai_gateway_route_import_ids` must also be declared under that gateway. |
 
 All guardrails: [Layer: AI Gateway](Layer-AI-Gateway#guardrails).
 
@@ -256,6 +276,7 @@ All guardrails: [Layer: device posture](Layer-Device-Posture#guardrails).
 | `... names no match selector and would apply to every device` | Add a `match` or `match_expression`. Use `device_default_profile` for every device. |
 | `split_tunnel is in include mode with no entries` | Add the destinations that should go through Cloudflare, or use exclude mode. |
 | `Two custom profiles share a precedence` | Give each profile its own number. |
+| `Every device_custom_profile_import_ids key must match an entry in device_custom_profiles` | Declare the profile in `device_custom_profiles` first, then map its key to the existing policy ID. |
 
 All guardrails: [Layer: devices](Layer-Devices#guardrails).
 
@@ -283,9 +304,11 @@ Task page: [Add or change a DNS record](DNS-Add-or-Change-a-DNS-Record).
 | `A Gateway category name matches nothing` | Correct the spelling. The error lists every valid name. |
 | `A policy names a list key that gateway_lists does not define` | Add the list, or fix the key. |
 | `These policies claim a precedence reserved for the platform baseline` | Use 100 or higher. |
-| `Two policies share a precedence` | Every policy in the account, of every type, needs its own number. |
+| `Two policies share a precedence` | Every policy in the account, of every type, needs its own number. Give each type its own band, for example dns 1000s, network 2000s, http 3000s. |
 | `These policies name no selector at all` | Add a `match` or `identity`, or set `match_all_traffic = true` for a deliberate catch-all. |
-| `These HTTP policies are defined while TLS decryption is` | Turn on inspection: see [Turn on TLS inspection](Gateway-Turn-On-TLS-Inspection). |
+| `These HTTP policies are defined while TLS decryption is` | This covers selected baseline HTTP policies too, such as `block_security_threats_http`. Turn on inspection (see [Turn on TLS inspection](Gateway-Turn-On-TLS-Inspection)), or drop the HTTP rules until it is on. |
+| `A restricted Gateway action was requested` | With `restricted_actions = ["off"]`, the baseline bypass policies are refused too. Drop them from `gateway_baseline_policies`, or change the restriction on its own pull request. |
+| `Each gateway_policy_import_ids value must be the existing Gateway rule's UUID` | Copy the rule `id` from the API query in `layers/gateway/imports.tf`. Key the map by the policy `name`, not its `gateway_policies` key. |
 
 All guardrails: [Layer: Gateway](Layer-Gateway#guardrails).
 
@@ -306,7 +329,7 @@ All guardrails: [Lists layer](Layer-Lists#guardrails).
 | Message starts with | Fix |
 |---|---|
 | `zone_key does not match any entry in var.zones` | A typo, or a zone not in `zones.tfvars`. The error lists the valid keys. |
-| `A load balancer hostname is not inside the zone it references` | Put `lb_hostname` under the zone's domain, or point `zone_key` at the right zone. |
+| `A load balancer hostname is not inside the zone it references` | Put `lb_hostname` on the zone apex or under `.<zone domain>`, or point `zone_key` at the right zone. `app.notexample.com` does not count as inside `example.com`. |
 | `pool_minimum_origins ... cannot exceed the number of origins` | Add origins or lower the minimum. Otherwise the pool can never be healthy. |
 | `health_check_timeout ... must be shorter than health_check_interval` | Lower `timeout` or raise `interval`. Otherwise probes overlap. |
 | `Each origin weight must be between 0.0 and 1.0.` | Use a fraction, such as `0.5`, not a percentage. |
@@ -334,6 +357,7 @@ All guardrails: [Layer: Logpush](Layer-Logpush#guardrails).
 | `These policies email an address outside allowed_email_domains` | Fix the address, or add its domain to `allowed_email_domains`. |
 | `This account has no enabled policy for these required alert types` | Add an enabled policy for each listed type. |
 | `These policies have no destination` | Give each policy at least one of `email_recipients`, `webhook_keys`, `webhook_ids` or `pagerduty_ids`. |
+| `Every notification_policy_import_ids key must match an entry in notification_policies` | Declare the policy first. `notification_webhook_import_ids` works the same way against `notification_webhooks`. |
 
 All guardrails: [Layer: notifications](Layer-Notifications#guardrails).
 
@@ -358,6 +382,9 @@ All guardrails: [Layer: Authenticated Origin Pulls](Layer-Origin-Pulls#guardrail
 | `These secret_names have no value in TF_VAR_pages_project_secrets` | Add the value to `TF_VAR_PAGES_PROJECT_SECRETS` in `<account>-plan`. |
 | `These secrets use a prefix that front-end frameworks inline` | Rename it without `VITE_`, `NEXT_PUBLIC_`, `PUBLIC_` and similar. There is no override. |
 | `These plain env vars look like credentials` | Move it to `secret_names`. |
+| `A custom domain is not inside the zone it references` | The hostname must be the zone apex or end in `.<zone domain>`. Fix it, or the `zone_key`. |
+| `Every pages_project_import_keys entry must be a key in pages_projects` | Declare the project in `pages_projects` first. The same applies to `pages_domain_import_hostnames` and `pages_dns_record_import_ids`, whose hostnames must be in that project's `custom_domains`. |
+| `pages_dns_record_import_ids values must be DNS record IDs` | Use the 32 character record ID from the DNS records API, not the hostname or the zone ID. |
 
 All guardrails: [Layer: Pages](Layer-Pages#guardrails).
 
@@ -369,7 +396,7 @@ All guardrails: [Layer: Pages](Layer-Pages#guardrails).
 | `These CORS rules allow every origin on the internet` | List the origins that need access instead of `"*"`. |
 | `These lifecycle rules delete objects with an empty prefix` | That is the whole bucket on a schedule, and R2 has no versioning. Give the rule a `prefix`. |
 | `A lifecycle rule would delete objects that an object lock rule retains` | R2 accepts both, then refuses each deletion until retention ends. Narrow one of the two prefixes. |
-| `A custom domain hostname is not inside the zone it references` | The hostname must end in that zone's domain. |
+| `A custom domain hostname is not inside the zone it references` | The hostname must be the zone apex or end in `.<zone domain>`. `files.notexample.com` does not count as inside `example.com`. |
 | `Each lifecycle_rules[*] date must be a full RFC3339 timestamp` | Write `2027-01-01T00:00:00Z`, not `2027-01-01`. |
 
 All guardrails: [Layer: R2](Layer-R2#guardrails).
@@ -392,7 +419,7 @@ All guardrails: [Layer: rules](Layer-Rules#guardrails).
 
 | Message starts with | Fix |
 |---|---|
-| `A tunnel hostname is not inside the zone it references` | Fix the hostname or the `zone_key`. |
+| `A tunnel hostname is not inside the zone it references` | Fix the hostname or the `zone_key`. The hostname must be the zone apex or end in `.<zone domain>`. |
 | `These tunnels are locally managed but declare ingress rules` | Remove the rules, or set `config_src = "cloudflare"`. |
 | `These origin settings switch off certificate verification` | Use `ca_pool` or `origin_server_name` instead of `no_tls_verify`. |
 | `These tunnel routes name a range outside private address space` | Check for a typo. A real public range needs `allow_public_tunnel_route_prefixes = true` on its own pull request. |
@@ -409,6 +436,7 @@ All guardrails: [Layer: tunnels](Layer-Tunnels#guardrails).
 | `These widgets use invisible mode` | Use `managed` or `non-interactive`, or accept Cloudflare's privacy addendum first. |
 | `These hostnames are claimed by more than one widget` | One hostname, one widget. Split the hostnames or merge the widgets. |
 | `domains must be fully qualified hostnames` | No `https://`, port, path or `*.`. List `example.com`, not `*.example.com`. |
+| `Every turnstile_widget_import_ids key must match an entry in turnstile_widgets` | Declare the widget in `turnstile_widgets` first. The value is its existing sitekey, which starts with `0x`. |
 
 All guardrails: [Layer: Turnstile](Layer-Turnstile#guardrails).
 
@@ -419,7 +447,9 @@ All guardrails: [Layer: Turnstile](Layer-Turnstile#guardrails).
 | `Unknown baseline rule name` | A misspelt catalogue name. The error lists every valid one. |
 | `A baseline WAF rule was selected without the input it depends on` | Fill in the input it needs, for example `waf_trusted_ip_ranges` or `waf_blocked_countries`. |
 | `Two waf_policies entries target the same zone_key` | Cloudflare allows one ruleset per phase per zone. Merge the two policies. |
-| `Managed rulesets are configured on a zone below managed_rules_min_tier` | Set the zone's real `zone_tier`, or drop the managed rulesets for that policy. |
+| `Managed rulesets are configured on a zone below managed_rules_min_tier` | The platform floor is `pro`. Set the zone's real `zone_tier`, or drop the managed rulesets for that policy. |
+| `A baseline custom rule is selected on a zone below the plan that exposes the field it reads` | `block_attack_score` needs `business`, `challenge_undisclosed_bots` needs `enterprise`. Set the real `zone_tier`, or drop the rule. |
+| `A WAF rule reads a cf.bot_management.* field where the Bot Management add-on has not been confirmed` | Confirm the zone has the Bot Management add-on, then set `bot_management_enabled = true` on the policy (`account_waf.bot_management_enabled` for account-level rules). Otherwise drop the rule. |
 | `bot_traffic is configured on a zone below bot_traffic_min_tier` | The zone's `zone_tier` is below `pro`. Set the real tier, or drop `bot_traffic`. |
 | `custom_block_rules[*].action must be one of` | Use `block`, `challenge`, `managed_challenge`, `js_challenge`, `log` or `skip`. |
 | `rate_limiting_rules with mitigation_action = "log" must leave mitigation_timeout unset or 0` | A log-only rate limit takes no timeout. Delete the line. |
@@ -457,6 +487,7 @@ Task page refusals: [Connect a site](WAN-Connect-a-Site#what-the-plan-will-refus
 | `These bindings carry a secret as a literal value` | Use a `secrets_store_secret` binding instead of `secret_text`. |
 | `These queue consumers have no dead letter queue` | Add `dead_letter_queue_key` pointing at another queue. |
 | `A route and a custom domain claim the same hostname` | The custom domain owns the host, so the route never fires. Use one or the other. |
+| `A route pattern's hostname is not inside the zone it references` | The host must be the zone apex or end in `.<zone domain>`. A leading `*` is allowed: `*example.com/*` and `*.example.com/*` both pass for `example.com`. |
 
 All guardrails: [Layer: Workers](Layer-Workers#guardrails).
 

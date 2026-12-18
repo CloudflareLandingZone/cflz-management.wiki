@@ -44,14 +44,18 @@ The pipeline routes a file by the top-level input it assigns, not by its file na
 
 | `dns.tfvars` assigns | Read by | Notes |
 |---|---|---|
-| `dns_config` | `dns` layer | The current layout. `account_a` uses it. |
-| `zone_config` | `zones` layer | The older layout, from before DNS had its own layer. `account_b` still uses it. Its `dns_records` are created by the `zones` layer, in the `zones` state. |
+| `dns_config` | `dns` layer | The current layout. Both example accounts, `account_a` and `account_b`, use it. |
+| `zone_config` | `zones` layer | The older layout, from before DNS had its own layer. No example account uses it now, but the `zones` layer still reads it. Its `dns_records` are created by the `zones` layer, in the `zones` state. |
 
 Zone settings and `bot_management` now go in `zone_config.tfvars`, which the
 `zones` layer reads.
 
 One file cannot assign both `dns_config` and `zone_config`. The pipeline stops with
 `assigns variables from more than one layer`.
+
+Two files cannot assign the same input either. An older `dns.tfvars` that assigns
+`zone_config` next to a `zone_config.tfvars` fails with `zone_config is assigned in both`.
+Settings for those zones stay in `dns.tfvars` until the records have moved.
 
 ### Older account files
 
@@ -61,6 +65,9 @@ for now. Each zone's records belong in exactly one layer.
 Do not cut and paste them into `dns_config`. The `zones` layer would plan to destroy
 them, and the `dns` layer has no import block to adopt them. Moving them is a state
 handover: ask a platform admin. The `state-forget.yml` workflow exists for this.
+
+The example `account_b` now uses `dns_config` plus its own `zone_config.tfvars`.
+Do not copy that change onto an account whose records are already applied.
 
 ## Inputs at a glance
 
@@ -115,6 +122,7 @@ Each record is keyed on `TYPE/full name/content as written`, for example
 | `domain_name must be a valid apex domain (e.g. example.com), lowercase` | Fix the zone's `domain_name` in `zones.tfvars`. |
 | `domain_name must use the Unicode form of an IDN` | Write the domain in Unicode in `zones.tfvars`, not `xn--` punycode. |
 | `assigns variables from more than one layer` | A file assigns inputs for two layers. Split it: `dns_config` in `dns.tfvars`, `zone_config` in `zone_config.tfvars`. |
+| `zone_config is assigned in both` ... `Terraform keeps only the last one. Assign each variable in one file.` | Two account files assign `zone_config`, usually an older `dns.tfvars` and a new `zone_config.tfvars`. On an older account, move the settings into `dns.tfvars` and delete `zone_config.tfvars`. CI's `config guards` job reports it too. |
 | A plan error on `data.cloudflare_zone.this` | The zone was not found in this account. Check the `zones` layer has applied it, and that `domain_name` is right. |
 
 ## Outputs

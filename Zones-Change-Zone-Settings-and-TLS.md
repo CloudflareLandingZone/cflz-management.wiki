@@ -54,6 +54,7 @@ Rule in the `rules` layer. See [Layer: Rules](Layer-Rules).
 
 Put any other setting in `zone_settings` as `setting_id = "value"`.
 
+- **Never directly on the zone.** `security_level = "high"` next to `ssl_mode` is not part of the input's type. Terraform drops it without an error, and nothing changes.
 - **Strings only.** A setting that takes a number or an object cannot go here.
 - **Your keys merge over the platform default.** You do not need to repeat `security_level` unless you change it.
 - **The TLS fields always win.** An `ssl` key here is overruled by `ssl_mode`.
@@ -69,7 +70,9 @@ Put any other setting in `zone_settings` as `setting_id = "value"`.
 5. In the plan, expect an update to `cloudflare_zone_setting` for each value you changed, and a create for each new key. Approve.
 
 If the account has no `zone_config.tfvars` and its `dns.tfvars` assigns `zone_config`,
-edit that instead. Do not create a second file that assigns `zone_config`: two files do not merge, and the last one wins whole.
+edit that instead. Do not create a second file that assigns `zone_config`: two files
+do not merge, so the pipeline and CI's `config guards` job stop with
+`zone_config is assigned in both`.
 
 ## Removing a setting does not undo it
 
@@ -100,6 +103,7 @@ or remove it, to resume.
 | `zone_settings must not contain empty setting IDs or empty values.` | Remove the empty entry. |
 | `zone_settings must not contain "dnssec"` | Use `dnssec = true` on the zone instead. |
 | `assigns variables from more than one layer` | A file mixes inputs from two layers. Keep `zone_config` in `zone_config.tfvars` and `dns_config` in `dns.tfvars`. |
+| `zone_config is assigned in both` ... `Terraform keeps only the last one. Assign each variable in one file.` | Two account files assign `zone_config`. Keep one: on an older account, that is `dns.tfvars`. |
 
 An unknown setting ID, or a value Cloudflare does not accept, is not caught by the
 plan. It fails at apply with a Cloudflare error. Check the setting ID in the

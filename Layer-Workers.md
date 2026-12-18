@@ -143,8 +143,8 @@ The plan stops on these. The message names the Worker, binding or queue.
 | `Two Workers claim the same route pattern` | One route per pattern. Remove one. |
 | `Two Workers claim the same custom domain hostname` | A hostname serves one Worker. |
 | `A route and a custom domain claim the same hostname` | The custom domain owns the host, so the route never fires. Use one or the other. |
-| `A route pattern's hostname is not inside the zone it references` | Point `zone_key` at the zone that holds the host. |
-| `A custom domain hostname is not inside the zone it references` | Same fix as above. |
+| `A route pattern's hostname is not inside the zone it references` | Point `zone_key` at the zone that holds the host. The host must be the zone's domain or end in `.<domain>`. A leading `*` is allowed: `*example.com/*` and `*.example.com/*` both pass for `example.com`. |
+| `A custom domain hostname is not inside the zone it references` | Point `zone_key` at the right zone. The hostname must be the zone's domain or end in `.<domain>`. For `example.com`, `app.example.com` passes. A different domain that only ends in the same letters fails. |
 | `A routes[*].pattern includes a scheme` | Write `www.example.com/*`, not `https://www.example.com/*`. |
 | `Each cron_schedules entry must have five whitespace-separated fields` | Minute, hour, day of month, month, day of week. UTC. |
 

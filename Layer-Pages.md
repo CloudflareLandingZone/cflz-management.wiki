@@ -65,6 +65,14 @@ Each project in `pages_projects` takes these. The full reference, including ever
 | `custom_domains` | Optional. List of `{ hostname, zone_key }` served by production |
 | `access_protection` | Optional. `none`, `previews` or `all`. Defaults to `previews` |
 
+Three more inputs sit next to `pages_projects`, only for adopting what already exists. See [Adopting projects that already exist](#adopting-projects-that-already-exist).
+
+| Input | What it is for |
+|---|---|
+| `pages_project_import_keys` | Keys from `pages_projects` whose project already exists at Cloudflare |
+| `pages_domain_import_hostnames` | Project key to the custom domains already attached to it |
+| `pages_dns_record_import_ids` | Project key to hostname to the ID of a CNAME that already exists |
+
 Layer defaults, in `deployment/layers/pages/defaults.auto.tfvars`:
 
 | Setting | Default | Effect |
@@ -111,6 +119,10 @@ Read these in the `Terraform apply` step log of the `<account>-pages-apply` job.
 | `These plain env vars look like credentials` | Move it to `secret_names`. If it is not a secret, set `allow_credential_like_plain_env_vars = true` on its own pull request. |
 | `pages_projects keys must be lowercase alphanumeric with underscores` | Use a key like `docs_site`. |
 | `access_protection must be one of: none, previews, all.` | Fix the spelling. |
+| `Every pages_project_import_keys entry must be a key in pages_projects` | Add the project to `pages_projects` under that key first. |
+| `Every pages_domain_import_hostnames entry must name a key in pages_projects and hostnames listed in that project's custom_domains` | Add the hostname to the project's `custom_domains`, or fix the key. |
+| `Every pages_dns_record_import_ids entry must name a key in pages_projects and a hostname in that project's custom_domains that has a zone_key` | Only a domain with a `zone_key` gets a record from this layer. Add the `zone_key`, or drop the entry. |
+| `pages_dns_record_import_ids values must be DNS record IDs (32 hexadecimal characters)` | Copy the record `id` from `GET /zones/<zone_id>/dns_records?name=<hostname>`. |
 
 ### Module checks
 
@@ -126,6 +138,39 @@ Read these in the `Terraform apply` step log of the `<account>-pages-apply` job.
 | `These names are used by more than one binding in the same environment` | Give each binding its own name. |
 | `Each custom_domains[*].hostname must be a fully qualified, lowercase ASCII hostname` | No scheme, port, path, wildcard or capitals. |
 | `custom_domains[*].hostname must be unique within a project.` | Remove the duplicate. |
+
+## Adopting projects that already exist
+
+A project name is unique per account, so a project made in the dashboard makes the
+apply fail. Adopt it instead, in the same `pages.tfvars`. Never in
+`deployment/layers/pages/imports.tf`: every account runs that file.
+
+```hcl
+pages_project_import_keys = ["docs_site"]
+
+pages_domain_import_hostnames = {
+  docs_site = ["docs.example.com"]
+}
+
+pages_dns_record_import_ids = {
+  docs_site = {
+    "docs.example.com" = "00000000000000000000000000000000"
+  }
+}
+```
+
+1. List the account's projects with the API query in the comments of `imports.tf`. It needs a read token.
+2. Add each one to `pages_projects` with the same `name`. The import uses that `name` as the project's ID, so a different name would import one project and then replace it.
+3. Add its key to `pages_project_import_keys`.
+4. For each custom domain already attached, add the hostname under the project key in `pages_domain_import_hostnames`.
+5. For each of those with a `zone_key` whose CNAME already exists, add the record ID in `pages_dns_record_import_ids`. Skip this and the apply tries to create a second record, which the API refuses.
+6. Open a pull request. Read the plan line by line: a binding or env var added in the dashboard shows up as a removal.
+7. After the apply, remove the entries on a follow-up pull request. An entry left in place does nothing.
+
+A project with secret env vars cannot be imported: the API never returns the
+value. Remove the secrets in the dashboard, import, then let this layer set them
+again from `TF_VAR_PAGES_PROJECT_SECRETS`. The site runs without the secret in
+between, so schedule it.
 
 ## Known gaps
 

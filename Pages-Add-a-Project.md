@@ -68,7 +68,7 @@ No `source` and no `build`. The `build` block is ignored for Direct Upload anywa
 1. For a Git project, check Cloudflare's GitHub or GitLab app is installed on the repository owner with access to the repository.
    Terraform cannot install it, and creating the project fails without it.
 2. Check the project does not already exist in the dashboard.
-   A project name is unique per account, so the apply fails after you approved it. To adopt an existing project, follow the comments in `deployment/layers/pages/imports.tf`.
+   A project name is unique per account, so the apply fails after you approved it. To adopt an existing project, list it in `pages_project_import_keys` in the same `pages.tfvars`. See [Adopting projects that already exist](Layer-Pages#adopting-projects-that-already-exist).
 3. Pick the key and `name`. Both are permanent.
    The key is the state address, and `name` becomes `<name>.pages.dev`. Renaming either destroys the project and every deployment.
 4. Add the entry to `pages.tfvars`. Leave out `production_branch` to use `main`.

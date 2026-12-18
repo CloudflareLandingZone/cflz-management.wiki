@@ -60,7 +60,7 @@ gateway_policies = {
     name       = "Allow finance app from managed devices"
     type       = "http"
     action     = "allow"
-    precedence = 300
+    precedence = 3300
     match      = { hosts = ["finance.example.com"] }
 
     device_posture_check_ids = [
@@ -77,7 +77,7 @@ Gateway checks to know:
 - Every ID must be a UUID.
 - A `resolver` policy cannot take posture checks.
 - `device_posture_expression` takes a raw expression instead. You cannot set it and `device_posture_check_ids` on the same policy.
-- Precedence below the reserved ceiling belongs to the platform baseline. See [Layer: Gateway](Layer-Gateway).
+- Precedence below the reserved ceiling belongs to the platform baseline, and every policy in the account needs its own number, of any type. See [Layer: Gateway](Layer-Gateway#precedence-the-one-rule-to-remember).
 
 ## Removing a check safely
 

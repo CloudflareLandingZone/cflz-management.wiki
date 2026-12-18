@@ -3,10 +3,10 @@
 | | |
 |---|---|
 | **Product** | Cloudflare Turnstile |
-| **File you edit** | `deployment/accounts/<account>/turnstile.tfvars`, and `deployment/layers/turnstile/imports.tf` |
+| **File you edit** | `deployment/accounts/<account>/turnstile.tfvars` |
 | **Layer** | `turnstile` (tier 2, account scoped) |
 | **Prerequisite** | A token of your own that can read Turnstile widgets, to list them |
-| **Watch out** | `imports.tf` is shared by every account that runs this layer |
+| **Watch out** | Copy each widget's settings exactly, or the first apply changes the live widget |
 
 Do this before the first apply of this layer on an account that already has widgets.
 Turnstile widgets usually do exist, because one is created in the dashboard the moment
@@ -39,30 +39,29 @@ and the plan looks clean, but live pages still carry the old sitekeys.
    }
    ```
 
-3. In `deployment/layers/turnstile/imports.tf`, uncomment the `import` block and map
-   each key to its **existing** sitekey:
+3. In the same `turnstile.tfvars`, map each key to its **existing** sitekey in
+   `turnstile_widget_import_ids`:
 
    ```hcl
-   import {
-     for_each = {
-       primary = "0x4AAAAAAA000000000000aa"
-     }
-
-     to = module.turnstile.cloudflare_turnstile_widget.this[each.key]
-     id = "${var.cloudflare_account_id}/${each.value}"
+   turnstile_widget_import_ids = {
+     primary = "0x4AAAAAAA000000000000aa"
    }
    ```
 
-4. Open a pull request. CI no longer plans this layer offline while an `import` block is
-   live, so CI passing tells you nothing about the import.
+   `deployment/layers/turnstile/imports.tf` turns each entry into an import, with the
+   ID `<account_id>/<sitekey>`. You do not edit that file.
+4. Open a pull request. CI's offline plan skips this account for this layer while
+   `turnstile_widget_import_ids` is set, because the import reads the API. CI passing
+   tells you nothing about the import.
 5. After merge, run `Terraform Apply` with `account` set to your account and `layer` set
    to `turnstile`. See [Run a workflow by hand](Pipeline-Run-a-Workflow-Manually).
 6. Read the plan log in `plan (tier 2)`. Look for `to import`, and for anything else.
    Approve only if every other change is one you expect.
 7. After the apply, check `turnstile_sitekeys` in the apply log matches the sitekeys you
    imported. See [Get the sitekey and secret](Turnstile-Get-the-Sitekey-and-Secret).
-8. Open a second pull request that comments the `import` block out again, or deletes it.
-   Once a widget is in state the block is no longer needed.
+8. Optional: open a second pull request that removes the entries. An entry is a no-op
+   once its widget is in state, and removing them puts the account back in CI's
+   offline plan.
 
 ## Read the first plan carefully
 
@@ -74,22 +73,18 @@ It reconciles what is at Cloudflare today against your `turnstile.tfvars`.
 | An `update` to `mode` or `name` | Your tfvars differs from Cloudflare. Match it, or confirm the change |
 | `must be replaced` | Usually `region` differs. Fix it before approving. A replacement issues a new sitekey |
 
-## Why `imports.tf` needs care
+## Why the sitekeys go in your account file
 
-The file belongs to the layer, not to your account. While the block is live:
-
-- every account that runs this layer plans it, using its own account ID;
-- an account whose `turnstile.tfvars` does not declare the same keys fails its plan;
-- the layer drops out of the CI offline plan.
-
-So keep the window short: land it, apply your account, then comment it out again. If
-more than one account runs this layer, talk to a platform maintainer first.
+Write the sitekeys in `turnstile.tfvars`, never in `imports.tf`. That file belongs to
+the layer, and every account runs the same layer code, so a sitekey written there
+would be imported in every account.
 
 ## What the plan will refuse
 
 | Message | Fix |
 |---|---|
-| `Configuration for import target does not exist` | A key in the `import` map is not in `turnstile_widgets` for the account being planned. Add it to that account's `turnstile.tfvars`, or comment the block out |
+| `Every turnstile_widget_import_ids key must match an entry in turnstile_widgets` | Declare the widget in `turnstile_widgets` first, or fix the key |
+| `turnstile_widget_import_ids values must be existing sitekeys (they start with 0x)` | Paste the `sitekey` column from step 1, not the widget name |
 | `turnstile_widgets keys must be lowercase alphanumeric with underscores` | Pick a valid key. It is new, so nothing breaks |
 | `Two widgets share a name` | Cloudflare allows duplicate names; this layer does not. Rename one in `turnstile.tfvars`, then check the plan shows an `update`, not a replacement |
 | `These hostnames are claimed by more than one widget` | Two existing widgets share a hostname. Decide which one the page actually uses (check its sitekey), and drop the hostname from the other |

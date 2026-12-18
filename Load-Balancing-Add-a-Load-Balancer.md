@@ -36,6 +36,7 @@ That one entry creates a health monitor, a pool called `app.example.com-pool` an
 2. Pick a permanent key, such as `app`. Lowercase letters, digits and underscores only.
    - Renaming the key later destroys and recreates the monitor, pool and load balancer.
 3. Set `lb_hostname` to a lowercase hostname inside that zone's domain.
+   - It must be the domain itself or end in `.<domain>`. For `example.com`, `app.example.com` passes. A different domain that only ends in the same letters fails.
    - No `https://`, port or path.
 4. List the origins. Each needs a unique `name` and an `address` (an IP or a hostname).
 5. Check the health check will pass. The default probes `https://<origin>:443/healthz` with `GET` and expects a `2xx`.
@@ -76,7 +77,7 @@ A manual `Terraform Plan` of `load_balancing` fails until the zone exists. See [
 | Message | Fix |
 |---|---|
 | `zone_key does not match any entry in var.zones` | A typo, or a zone not in `zones.tfvars`. The error lists the valid keys. |
-| `A load balancer hostname is not inside the zone it references` | Put `lb_hostname` under the zone's domain. |
+| `A load balancer hostname is not inside the zone it references` | Put `lb_hostname` under the zone's domain. The hostname must be the zone's domain or end in `.<domain>`. For `example.com`, `app.example.com` passes. A different domain that only ends in the same letters fails. |
 | `Each load_balancers entry must have a distinct lb_hostname.` | Another entry already answers on this hostname. |
 | `load_balancers keys must be lowercase alphanumeric with underscores.` | Rename the key. |
 | `lb_hostname must be a fully-qualified, lowercase hostname` | Lowercase it and remove any scheme, port or path. |

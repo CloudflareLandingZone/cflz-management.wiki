@@ -5,7 +5,7 @@
 | **Product** | Cloudflare WAF managed rules: Cloudflare Managed Ruleset, OWASP Core Ruleset |
 | **File you edit** | `deployment/accounts/<account>/waf.tfvars` |
 | **Layer** | [`waf`](Layer-WAF) (tier 3) |
-| **Prerequisite** | The zone's `zone_tier` in `zones.tfvars` is at least `managed_rules_min_tier`, which is `enterprise` in the platform defaults |
+| **Prerequisite** | The zone's `zone_tier` in `zones.tfvars` is at least `managed_rules_min_tier`, which is `pro` in the platform defaults |
 
 Managed rules are rulesets Cloudflare writes and keeps current. You choose which
 ones run and how strict they are. You do not write the rules.
@@ -66,15 +66,13 @@ log mode.
 
 The plan fails if the zone's tier is below `managed_rules_min_tier`.
 
-- The platform default in `deployment/layers/waf/defaults.auto.tfvars` is
-  `enterprise`.
-- The variable's own description, and its error message, say Cloudflare's floor is
-  `pro`.
+- The platform default in `deployment/layers/waf/defaults.auto.tfvars` is `pro`.
+- Pro is Cloudflare's published floor for both the Cloudflare Managed Ruleset and
+  the OWASP Core Ruleset.
 
-So a `pro` or `business` zone fails the plan as things stand. If the account's
-zones really are entitled, `managed_rules_min_tier` can be lowered. Agree that
-with the platform owners first, because the gate exists to catch an apply that
-Cloudflare would reject.
+So a `pro`, `business` or `enterprise` zone passes. A zone with no `zone_tier` is
+treated as `free` and fails, so set its real tier first. See
+[Set a zone's tier](Zones-Set-a-Zone-Tier).
 
 Paid zones already have a managed rules entry point. The layer imports it
 automatically (`imports.tf`), so you do not need to remove it first.

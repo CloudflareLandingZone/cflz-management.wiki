@@ -41,6 +41,7 @@ Set in `deployment/accounts/<account>/turnstile.tfvars`:
 | Input | What it is for |
 |---|---|
 | `turnstile_widgets` | Map of widgets. The key is the Terraform address and the key every output uses. Renaming a key replaces the widget |
+| `turnstile_widget_import_ids` | Optional. Widget key to the sitekey of a widget that already exists, to adopt it rather than create a new one. See [Adopt widgets that already exist](Turnstile-Adopt-Existing-Widgets) |
 
 Fields on each widget:
 
@@ -145,6 +146,8 @@ widget, but only if it is on its own apex: `example.com` already covers
 | `clearance_level must be one of: no_clearance, jschallenge, managed, interactive.` | Fix the value, or leave it out |
 | `region must be world or china` | Fix the value, or leave it out. Changing it later replaces the widget |
 | `cloudflare_account_id must be a 32-character hexadecimal` | Fix the ID in `account.tfvars` |
+| `Every turnstile_widget_import_ids key must match an entry in turnstile_widgets` | Declare the widget first, or fix the key |
+| `turnstile_widget_import_ids values must be existing sitekeys (they start with 0x)` | Use the widget's sitekey, not its name |
 
 From `Two widgets share a name` down to `region must be`, the message comes from the
 module, so the error points at the module call rather than at your file.
@@ -152,7 +155,7 @@ module, so the error points at the module call rather than at your file.
 ## Pipeline and token
 
 - On a pull request, CI plans this layer offline, with no token and no state. That catches every guardrail below, but not a replacement.
-- The layer stays offline-plannable only while it has no Cloudflare data source and no uncommented `import` block. Uncommenting `imports.tf` takes it out of the CI offline plan.
+- The layer's only `import` block loops over `turnstile_widget_import_ids`, so it stays offline-plannable. CI skips the offline plan only for an account that sets `turnstile_widget_import_ids`, because then the import reads the API. See [Adopt widgets that already exist](Turnstile-Adopt-Existing-Widgets).
 - The live plan runs inside `Terraform Apply`, in the `plan (tier 2)` stage, with the read-only `<account>-plan` token.
 - The apply runs in the `apply (tier 2)` stage, in the `<account>-turnstile-apply` environment. Its token needs `Turnstile:Edit` at account scope, and nothing else.
 - The bootstrap script creates that token as `terraform-turnstile-apply`. See [Platform administration](Platform-Administration).

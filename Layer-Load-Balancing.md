@@ -44,7 +44,7 @@ This layer only has `pool_notification_email`, a single email address per pool.
 | Field | Required | What it is for |
 |---|---|---|
 | `zone_key` | Yes | A key from `zones.tfvars`. |
-| `lb_hostname` | Yes | The hostname the load balancer answers on. Lowercase, inside that zone. |
+| `lb_hostname` | Yes | The hostname the load balancer answers on. Lowercase, inside that zone: the zone's domain or a name ending in `.<domain>`. |
 | `origins` | Yes | A list of origins: `name`, `address`, and optional `enabled`, `weight`, `port`, `header_host`. |
 | `proxied` | No | Proxy through Cloudflare. Default `true`. |
 | `steering_policy` | No | Leave unset for Cloudflare's default failover. |
@@ -85,7 +85,7 @@ Layer checks, from `variables.tf` and `preflight.tf`:
 | Message | Fix |
 |---|---|
 | `zone_key does not match any entry in var.zones` | A typo, or a zone that is not in `zones.tfvars`. The error lists the valid keys. |
-| `A load balancer hostname is not inside the zone it references` | Put `lb_hostname` under the zone's domain, or point `zone_key` at the right zone. |
+| `A load balancer hostname is not inside the zone it references` | Put `lb_hostname` under the zone's domain, or point `zone_key` at the right zone. The hostname must be the zone's domain or end in `.<domain>`. For `example.com`, `app.example.com` passes. A different domain that only ends in the same letters fails. |
 | `Each load_balancers entry must have a distinct lb_hostname.` | Two entries answer on the same hostname. Merge them or rename one. The check ignores case. |
 | `load_balancers keys must be lowercase alphanumeric with underscores.` | Rename the key, for example `app_eu` not `App-EU`. |
 | `zones keys must be lowercase alphanumeric with underscores.` | Fix the key in `zones.tfvars`. |

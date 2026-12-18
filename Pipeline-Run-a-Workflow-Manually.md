@@ -129,6 +129,11 @@ Checks that need no credentials: `terraform fmt`, `tflint`, `terraform validate`
 - A manual run selects every pair for the offline plan.
 - Layers that read Cloudflare at plan time are always skipped. The job summary lists
   the layers it can plan offline.
+- `ai_gateway` and `turnstile` plan offline unless the account sets one of their
+  import variables, such as `turnstile_widget_import_ids`. That pair is skipped with
+  `sets <variable> (import reads the API)`. Run `Terraform Plan` to preview it.
+- `config guards` runs the var file routing for every account and layer. It fails
+  when two files assign the same variable, or one file mixes two layers' variables.
 
 ## Secret Scanning
 

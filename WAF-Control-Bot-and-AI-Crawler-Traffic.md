@@ -109,6 +109,18 @@ The three behaviours are Cloudflare's AI bot taxonomy:
   limits and managed rules still apply. An over-broad `allow` skips your own custom
   rules too, so keep the categories tight.
 
+## Unverified bots by score (Enterprise)
+
+To challenge automation that does not identify itself, select the
+`challenge_undisclosed_bots` catalogue rule. It challenges bot score 1 to 29 that
+is not a verified bot.
+
+- It needs an `enterprise` zone with the Bot Management add-on, and
+  `bot_management_enabled = true` on the policy.
+- Lower plans have no field that scores unverified bots.
+
+See [Rules that need Bot Management](WAF-Add-a-WAF-Rule#rules-that-need-bot-management).
+
 ## Tier requirement
 
 `bot_traffic` needs the zone on `bot_traffic_min_tier` or above, `pro` by default.

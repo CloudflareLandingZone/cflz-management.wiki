@@ -75,7 +75,7 @@ public_assets = {
 ```
 
 - `zone_key` is a key from this account's `zones.tfvars`.
-- The hostname must sit inside that zone's domain.
+- The hostname must sit inside that zone's domain: the domain itself, or a name ending in `.<domain>`.
 - The zone has to exist before `r2` is planned. A `Terraform Apply` run with `layer = all` handles this. See [one pull request is enough](Zones-Add-a-Zone#one-pull-request-is-enough).
 - The hostname sits behind the zone's cache, WAF and TLS settings.
 
@@ -177,7 +177,7 @@ Expiry, Infrequent Access moves and object lock are on
 |---|---|
 | `These buckets ask for anonymous public access on their r2.dev URL` | Use a `custom_domains` entry, or unlock `allow_public_r2_dev_domains` on its own pull request. |
 | `These CORS rules allow every origin on the internet` | Replace `"*"` with the origins that need access. |
-| `A custom domain hostname is not inside the zone it references` | The hostname must sit under that zone's domain. |
+| `A custom domain hostname is not inside the zone it references` | The hostname must be the zone's domain or end in `.<domain>`. For `example.com`, `app.example.com` passes. A different domain that only ends in the same letters fails. |
 | `zone_key does not match any entry in var.zones` | Use a key from this account's `zones.tfvars`. |
 | `Two r2_buckets entries share a name` | Bucket names are unique per account. Rename one. |
 | `Two r2_buckets entries claim the same custom domain hostname` | A hostname can serve one bucket only. |

@@ -87,7 +87,7 @@ The plan fails with these messages. Most name the bucket and rule at fault.
 | Message starts with | Fix |
 |---|---|
 | `zone_key does not match any entry in var.zones` | Use a key that exists in `zones.tfvars` for this account. |
-| `A custom domain hostname is not inside the zone it references` | The hostname must end in that zone's domain. |
+| `A custom domain hostname is not inside the zone it references` | The hostname must be the zone's domain or end in `.<domain>`. For `example.com`, `app.example.com` passes. A different domain that only ends in the same letters fails. |
 | `These buckets ask for anonymous public access on their r2.dev URL` | Use a `custom_domains` entry. The switch is `allow_public_r2_dev_domains`, on its own pull request that says why. |
 | `These CORS rules allow every origin on the internet` | List the origins that need access instead of `"*"`. |
 | `These lifecycle rules delete objects with an empty prefix` | Give the deleting rule a `prefix`. For a true scratch bucket, the switch is `allow_bucket_wide_object_expiry`. |

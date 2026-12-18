@@ -12,9 +12,9 @@ one reads. They sit at precedence 10 to 60, so nothing you add can get in front 
 them.
 
 ```hcl
+# Add "block_security_threats_http" once TLS inspection is on.
 gateway_baseline_policies = [
   "block_security_threats",
-  "block_security_threats_http",
 ]
 
 # Optional. Leave it out to use the platform default:
@@ -45,10 +45,11 @@ The source is `deployment/layers/gateway/locals.gateway.tf`.
 
 1. Add the names you want to `gateway_baseline_policies`.
 2. Fill in the input each one reads. An empty input fails the plan.
-3. Pick DNS and HTTP in pairs, for example `block_security_threats` with
-   `block_security_threats_http`.
+3. Once TLS inspection is on, pick DNS and HTTP in pairs, for example
+   `block_security_threats` with `block_security_threats_http`.
    Why: a browser using DNS-over-HTTPS to another resolver never asks the DNS
-   policy. The HTTP policy still sees the connection.
+   policy. The HTTP policy still sees the connection. Without inspection, the
+   plan refuses the HTTP one (see below).
 4. Open a pull request and read the plan. Each baseline shows as a new
    `cloudflare_zero_trust_gateway_policy` named `Baseline - ...`.
 5. Merge, run `Terraform Apply`, and approve it.
@@ -102,8 +103,23 @@ on. Without it they apply to plain HTTP alone, while the dashboard shows them as
 active. The two bypass baselines are read from the TLS handshake, so they do not
 need it.
 
-While `gateway_settings` is `null`, the plan does not warn you about this for
-baseline policies. See [Turn on TLS inspection](Gateway-Turn-On-TLS-Inspection).
+So the plan refuses these four while `gateway_settings` is `null` or
+`tls_decrypt.enabled` is `false`, unless `allow_uninspected_http_policies = true`:
+
+- `block_security_threats_http`
+- `block_disallowed_content_http`
+- `block_dlp_matches`
+- `quarantine_risky_downloads`
+
+The `account_b` sample shows the pattern: it selects `block_security_threats` alone
+and leaves the HTTP pair for the change that turns inspection on. See
+[Turn on TLS inspection](Gateway-Turn-On-TLS-Inspection).
+
+## A baseline already exists in the dashboard
+
+`gateway_policy_import_ids` adopts a baseline too. Key it by the baseline's full
+`name`, for example `"Baseline - block security threats (DNS)"`. See
+[Layer: Gateway](Layer-Gateway#adopting-what-already-exists).
 
 ## What the plan will refuse
 
@@ -118,6 +134,7 @@ baseline policies. See [Turn on TLS inspection](Gateway-Turn-On-TLS-Inspection).
 | `A DLP profile key is not defined in gateway_dlp_profiles` | Add the profile, or fix the key. |
 | `Each gateway_dlp_profile_ids entry must be a UUID` | Copy the UUID from the profile in the Zero Trust dashboard. |
 | `Each gateway_quarantine_file_types entry must be one Cloudflare's file sandbox accepts` | Only `exe`, `pdf`, `doc`, `docm`, `docx`, `rtf`, `ppt`, `pptx`, `xls`, `xlsm`, `xlsx`, `zip`, `rar`. |
+| `These HTTP policies are defined while TLS decryption is` | Remove the HTTP baseline from `gateway_baseline_policies` until inspection is on, or turn it on. See [Turn on TLS inspection](Gateway-Turn-On-TLS-Inspection). |
 | `A restricted Gateway action was requested` | `restricted_actions` also covers the baseline. With `["off"]` set, both bypass baselines are refused. |
 
 ## Related

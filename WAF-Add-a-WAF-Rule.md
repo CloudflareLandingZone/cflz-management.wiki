@@ -50,7 +50,7 @@ Defined in `deployment/layers/waf/locals.waf.tf`.
 | `block_known_exploit_paths` | Blocks probes for `/.env`, `/.git/`, `/vendor/phpunit`, `/.aws/` and `/.DS_Store` | nothing |
 | `block_disallowed_methods` | Blocks `TRACE`, `TRACK` and `DEBUG` requests | nothing |
 | `block_attack_score` | Blocks requests Cloudflare scores as attacks (attack score 1 to 20) | zone on `business` or above |
-| `challenge_undisclosed_bots` | Managed challenge for unverified automation | `waf_trusted_ip_ranges` |
+| `challenge_undisclosed_bots` | Managed challenge for bot score 1 to 29 that is not a verified bot | `waf_trusted_ip_ranges`, zone on `enterprise`, and `bot_management_enabled = true` |
 
 If a rule needs an input and you leave it empty, the plan fails. That is on
 purpose: `block_admin_from_untrusted` with no trusted ranges would block admin
@@ -70,9 +70,33 @@ access from everywhere, including from you.
   the `name` of the list in `lists.tfvars`. The plan cannot check the list exists.
   A wrong name is rejected by Cloudflare at apply. See
   [Block addresses with an IP blocklist](Lists-Block-Addresses-with-an-IP-Blocklist).
-- **`challenge_undisclosed_bots` may match nothing.** It reads `cf.threat_score`,
-  which `docs/waf-baseline-hld-summary.md` records as deprecated by Cloudflare and
-  always 0. Check Cloudflare's current docs before relying on it.
+- **`challenge_undisclosed_bots` needs Bot Management.** It reads
+  `cf.bot_management.score`, which needs an Enterprise zone with the Bot
+  Management add-on. See [Rules that need Bot Management](#rules-that-need-bot-management).
+
+## Rules that need Bot Management
+
+Bot Management is an add-on bought per Enterprise zone. `zone_tier` cannot show
+it, and Cloudflare rejects the whole ruleset at apply on a zone without it.
+
+So the policy has to opt in once the add-on is confirmed:
+
+```hcl
+waf_policies = {
+  primary = {
+    zone_key               = "primary"
+    bot_management_enabled = true
+    baseline_custom_rules  = ["challenge_undisclosed_bots"]
+  }
+}
+```
+
+- `bot_management_enabled` defaults to `false`. Leave it off unless the add-on is
+  confirmed for that zone.
+- The check covers every rule that reads a `cf.bot_management.*` field: catalogue
+  rules and your own `custom_block_rules`, `rate_limiting_rules` and
+  `managed_exceptions`.
+- Account-level rules use `account_waf.bot_management_enabled` instead.
 
 ## Bespoke rules
 
@@ -146,7 +170,8 @@ entries with the same `zone_key` fail the plan, so merge them.
 |---|---|
 | `Unknown baseline rule name in ...` | Misspelt catalogue name. The message lists every valid one. |
 | `A baseline WAF rule was selected without the input it depends on` | Set the input the message names. |
-| `A baseline custom rule is selected on a zone below the plan that exposes the field it reads` | `block_attack_score` needs a `business` zone. Set the real `zone_tier` or drop the rule. |
+| `A baseline custom rule is selected on a zone below the plan that exposes the field it reads` | `block_attack_score` needs a `business` zone, `challenge_undisclosed_bots` an `enterprise` one. Set the real `zone_tier` or drop the rule. |
+| `A WAF rule reads a cf.bot_management.* field where the Bot Management add-on has not been confirmed` | Once the add-on is confirmed, set `bot_management_enabled = true` on the policy. Otherwise drop the rule. See [Rules that need Bot Management](#rules-that-need-bot-management). |
 | `Two waf_policies entries target the same zone_key` | Merge the two policies. |
 | `zone_key does not match any entry in var.zones` | Typo, or a zone not in `zones.tfvars`. Valid keys are in the message. |
 | `custom_block_rules[*].action must be one of` | Use one of the listed actions. |

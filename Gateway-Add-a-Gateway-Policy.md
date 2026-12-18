@@ -15,7 +15,7 @@ gateway_policies = {
     name        = "Block known bad domains"
     type        = "dns"
     action      = "block"
-    precedence  = 1000
+    precedence  = 1030
     description = "Domains this account has decided not to resolve"
 
     # `domains` matches the domain and every subdomain.
@@ -50,8 +50,9 @@ gateway_policies = {
    - `resolver`: `resolve`. `egress`: `egress`.
 
 3. **Pick a precedence.** It must be 100 or higher and not used by any other policy
-   in the account, of any type. Search the whole file for the number. Leave gaps,
-   for example steps of 100.
+   in the account, of any type. Search the whole file for the number. Keep each
+   type in its own band, as `account_a` does: `dns` 1000s, `network` 2000s, `http`
+   3000s. Leave gaps, for example steps of 10.
 
 4. **Write the `match`.** Name things, do not number them.
    - Destination terms are OR'd: `domains`, `hosts`, `applications`,
@@ -94,7 +95,7 @@ gateway_policies = {
     name       = "Block threat feed domains"
     type       = "dns"
     action     = "block"
-    precedence = 1100
+    precedence = 1070
     match      = { domain_list_keys = ["threat_feed_domains"] }
   }
 }
@@ -125,7 +126,7 @@ gateway_policies = {
     name       = "Allow the sanctioned SMTP relay"
     type       = "network"
     action     = "allow"
-    precedence = 1200
+    precedence = 2000
     match = {
       destination_ip_cidrs = ["203.0.113.25/32"]
       destination_ports    = [587]
@@ -137,7 +138,7 @@ gateway_policies = {
     name       = "Block direct outbound SMTP"
     type       = "network"
     action     = "block"
-    precedence = 1210
+    precedence = 2010
     match = {
       destination_ports = [25, 465, 587]
       protocols         = ["tcp"]
@@ -149,10 +150,32 @@ gateway_policies = {
 An `allow` exempts what it matches from every policy of that type below it, not just
 the next one.
 
+## The policy already exists in the dashboard
+
+The layer does not match dashboard policies by name. Add the same policy here and it
+creates a second copy, or fails with 409 if the precedence is taken.
+
+Adopt it instead. Map its `name` to its existing rule ID in the same
+`gateway.tfvars`:
+
+```hcl
+gateway_policy_import_ids = {
+  "Block known bad domains" = "00000000-0000-0000-0000-000000000000"
+}
+```
+
+1. Find the rule ID with the API query in the comments of
+   `deployment/layers/gateway/imports.tf`. It needs a read token.
+2. Write the policy in `gateway_policies` with the same `name`. Copy the
+   dashboard's settings, so the first plan changes nothing you did not mean.
+3. Open a pull request. The plan should show the policy imported, not created.
+4. After the apply, remove the entry on a follow-up pull request.
+
 ## Things that catch people out
 
 - **Changing `name` destroys and recreates the policy.** The module keys policies by
-  lower-cased name. For a block, that is a moment with no rule.
+  lower-cased name. For a block, that is a moment with no rule. Renaming the key
+  changes nothing at Cloudflare.
 - **A single IP needs `/32`.** `203.0.113.25` on its own fails.
 - **Do Not Inspect (`off`) only sees the handshake.** It can match applications,
   hosts, domains, categories and IPs, never URLs, methods, file types or DLP.
@@ -165,7 +188,9 @@ the next one.
 - **Group names** in `user_group_names` are the names the identity provider sends.
   For Entra ID that needs `support_groups` on the provider in `zerotrust.tfvars`.
 - **`schedule` and `expiration`** limit when a policy applies. A day left out of
-  `schedule` means the policy does not apply that day.
+  `schedule` means the policy does not apply that day. Cloudflare accepts
+  `schedule` only on `dns` and `resolver` policies, and `expiration` only on `dns`.
+  The plan only catches this on `egress`, so check the type yourself.
 
 ## What the plan will refuse
 
@@ -176,7 +201,7 @@ the next one.
 | `These policies use an action their policy type does not have` | See step 2. |
 | `These selectors do not exist for the policy type they were used on` | For example use `sni_domains` on a `network` policy, not `domains`. |
 | `These policies name no selector at all` | Add a `match` or `identity`, or set `match_all_traffic = true`. |
-| `These HTTP policies are defined while TLS decryption is` | See [Turn on TLS inspection](Gateway-Turn-On-TLS-Inspection). |
+| `These HTTP policies are defined while TLS decryption is` | See [Turn on TLS inspection](Gateway-Turn-On-TLS-Inspection). Baseline HTTP policies count too. |
 | `A Gateway category name matches nothing` | The error lists every valid name. |
 | `A Gateway application name matches nothing` | The error suggests up to 40 near matches. |
 | `A policy names a list key that gateway_lists does not define` | Add the list, or fix the key. |
@@ -184,6 +209,7 @@ the next one.
 | `These policies use an action that needs a setting to go with it` | `redirect`, `quarantine`, `override` and `l4_override` need their `settings` block. |
 | `Two gateway_policies entries share a name` | Names must be unique, compared lower-cased. |
 | `These entries are not valid for a` | A list entry in the wrong format, for example a wildcard in a DOMAIN list. |
+| `Each gateway_policy_import_ids value must be the existing Gateway rule's UUID` | Copy the rule's `id` from the `imports.tf` query. |
 
 The full list is on [Layer: Gateway](Layer-Gateway#guardrails).
 
